@@ -863,17 +863,22 @@ impl RiscvBackend {
             }
 
             IrOp::Asm => {
-                // Accept one or more 32-bit words as hex (space/comma separated).
+                // Enhanced inline asm for kernel work.
+                // Supports:
+                //   1. Raw 32-bit hex words          (backward compatible)
+                //   2. Simple mnemonics:
+                //        wfi / mret / ecall / ebreak
+                //        csrr  rd, csr
+                //        csrw  csr, rs
+                //        csrs  csr, rs
+                //        csrc  csr, rs
+                //        csrsi csr, zimm
+                //        csrci csr, zimm
+                //        jr    rs
+                //        ret
+                //   CSR can be a number or a known name (mstatus, mtvec, mepc, mie, mip, mscratch...)
                 if let Some(Operand::Str(raw)) = instr.operands.first() {
-                    for tok in raw.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-                        let t = tok.trim().trim_start_matches("0x").trim_start_matches("0X");
-                        if t.is_empty() { continue; }
-                        if let Ok(word) = u32::from_str_radix(t, 16) {
-                            self.emit(word);
-                        } else {
-                            eprintln!("[RISCV] asm: bad hex token '{}'", tok);
-                        }
-                    }
+                    self.emit_asm_string(raw);
                 }
             }
 
@@ -939,6 +944,220 @@ impl RiscvBackend {
         self.data_symbols.insert(name.to_string(), b);
         self.next_data = b + 96;
         b
+    }
+
+    // ----------------------------------------------------------------
+    // Enhanced inline assembler (hex + useful mnemonics)
+    // ----------------------------------------------------------------
+
+    fn csr_number(name: &str) -> Option<u32> {
+        match name.to_lowercase().as_str() {
+            "mstatus"   => Some(0x300),
+            "misa"      => Some(0x301),
+            "mie"       => Some(0x304),
+            "mtvec"     => Some(0x305),
+            "mscratch"  => Some(0x340),
+            "mepc"      => Some(0x341),
+            "mcause"    => Some(0x342),
+            "mtval"     => Some(0x343),
+            "mip"       => Some(0x344),
+            "cycle"     => Some(0xC00),
+            "time"      => Some(0xC01),
+            "instret"   => Some(0xC02),
+            _ => {
+                // accept raw number
+                if let Ok(v) = u32::from_str_radix(name.trim_start_matches("0x").trim_start_matches("0X"), 16) {
+                    Some(v)
+                } else if let Ok(v) = name.parse::<u32>() {
+                    Some(v)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    fn reg_number(name: &str) -> Option<u32> {
+        match name.to_lowercase().as_str() {
+            "zero" | "x0" => Some(0),
+            "ra"   | "x1" => Some(1),
+            "sp"   | "x2" => Some(2),
+            "gp"   | "x3" => Some(3),
+            "tp"   | "x4" => Some(4),
+            "t0"   | "x5" => Some(5),
+            "t1"   | "x6" => Some(6),
+            "t2"   | "x7" => Some(7),
+            "s0" | "fp" | "x8" => Some(8),
+            "s1"   | "x9" => Some(9),
+            "a0"   | "x10" => Some(10),
+            "a1"   | "x11" => Some(11),
+            "a2"   | "x12" => Some(12),
+            "a3"   | "x13" => Some(13),
+            "a4"   | "x14" => Some(14),
+            "a5"   | "x15" => Some(15),
+            "a6"   | "x16" => Some(16),
+            "a7"   | "x17" => Some(17),
+            "s2"   | "x18" => Some(18),
+            "s3"   | "x19" => Some(19),
+            "s4"   | "x20" => Some(20),
+            "s5"   | "x21" => Some(21),
+            "s6"   | "x22" => Some(22),
+            "s7"   | "x23" => Some(23),
+            "s8"   | "x24" => Some(24),
+            "s9"   | "x25" => Some(25),
+            "s10"  | "x26" => Some(26),
+            "s11"  | "x27" => Some(27),
+            "t3"   | "x28" => Some(28),
+            "t4"   | "x29" => Some(29),
+            "t5"   | "x30" => Some(30),
+            "t6"   | "x31" => Some(31),
+            _ => None,
+        }
+    }
+
+    fn emit_asm_string(&mut self, raw: &str) {
+        // Split into individual instructions by newline or semicolon
+        for line in raw.split(|c| c == '\n' || c == ';') {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("//") || line.starts_with('#') {
+                continue;
+            }
+
+            // Try mnemonic first
+            if self.try_emit_mnemonic(line) {
+                continue;
+            }
+
+            // Fallback: treat as space/comma separated hex words
+            for tok in line.split(|c: char| c.is_whitespace() || c == ',') {
+                let t = tok.trim().trim_start_matches("0x").trim_start_matches("0X");
+                if t.is_empty() { continue; }
+                if let Ok(word) = u32::from_str_radix(t, 16) {
+                    self.emit(word);
+                } else {
+                    eprintln!("[RISCV] asm: unknown token '{}'", tok);
+                }
+            }
+        }
+    }
+
+    fn try_emit_mnemonic(&mut self, line: &str) -> bool {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.is_empty() { return false; }
+
+        let op = parts[0].to_lowercase();
+
+        match op.as_str() {
+            "wfi" => {
+                // 0x10500073
+                self.emit(0x10500073);
+                true
+            }
+            "mret" => {
+                // 0x30200073
+                self.emit(0x30200073);
+                true
+            }
+            "ecall" => {
+                self.emit(0x00000073);
+                true
+            }
+            "ebreak" => {
+                self.emit(0x00100073);
+                true
+            }
+            "ret" => {
+                // jalr x0, ra, 0
+                self.emit(i_type(0, RA, 0, ZERO, OP_JALR));
+                true
+            }
+            "jr" if parts.len() >= 2 => {
+                if let Some(rs) = Self::reg_number(parts[1].trim_end_matches(',')) {
+                    self.emit(i_type(0, rs, 0, ZERO, OP_JALR));
+                    true
+                } else {
+                    eprintln!("[RISCV] asm: bad register in jr '{}'", parts[1]);
+                    false
+                }
+            }
+            "csrr" if parts.len() >= 3 => {
+                // csrr rd, csr
+                let rd_s = parts[1].trim_end_matches(',');
+                let csr_s = parts[2];
+                if let (Some(rd), Some(csr)) = (Self::reg_number(rd_s), Self::csr_number(csr_s)) {
+                    // csrrs rd, csr, x0
+                    self.emit(i_type(csr as i32, ZERO, 0x2, rd, OP_SYSTEM));
+                    true
+                } else {
+                    eprintln!("[RISCV] asm: bad csrr '{}'", line);
+                    false
+                }
+            }
+            "csrw" if parts.len() >= 3 => {
+                // csrw csr, rs
+                let csr_s = parts[1].trim_end_matches(',');
+                let rs_s  = parts[2];
+                if let (Some(csr), Some(rs)) = (Self::csr_number(csr_s), Self::reg_number(rs_s)) {
+                    // csrrw x0, csr, rs
+                    self.emit(i_type(csr as i32, rs, 0x1, ZERO, OP_SYSTEM));
+                    true
+                } else {
+                    eprintln!("[RISCV] asm: bad csrw '{}'", line);
+                    false
+                }
+            }
+            "csrs" if parts.len() >= 3 => {
+                let csr_s = parts[1].trim_end_matches(',');
+                let rs_s  = parts[2];
+                if let (Some(csr), Some(rs)) = (Self::csr_number(csr_s), Self::reg_number(rs_s)) {
+                    // csrrs x0, csr, rs
+                    self.emit(i_type(csr as i32, rs, 0x2, ZERO, OP_SYSTEM));
+                    true
+                } else {
+                    eprintln!("[RISCV] asm: bad csrs '{}'", line);
+                    false
+                }
+            }
+            "csrc" if parts.len() >= 3 => {
+                let csr_s = parts[1].trim_end_matches(',');
+                let rs_s  = parts[2];
+                if let (Some(csr), Some(rs)) = (Self::csr_number(csr_s), Self::reg_number(rs_s)) {
+                    // csrrc x0, csr, rs
+                    self.emit(i_type(csr as i32, rs, 0x3, ZERO, OP_SYSTEM));
+                    true
+                } else {
+                    eprintln!("[RISCV] asm: bad csrc '{}'", line);
+                    false
+                }
+            }
+            "csrsi" if parts.len() >= 3 => {
+                let csr_s = parts[1].trim_end_matches(',');
+                let imm_s = parts[2];
+                if let Some(csr) = Self::csr_number(csr_s) {
+                    if let Ok(imm) = imm_s.parse::<u32>() {
+                        // csrrsi x0, csr, zimm
+                        self.emit(i_type(csr as i32, imm & 0x1F, 0x6, ZERO, OP_SYSTEM));
+                        return true;
+                    }
+                }
+                eprintln!("[RISCV] asm: bad csrsi '{}'", line);
+                false
+            }
+            "csrci" if parts.len() >= 3 => {
+                let csr_s = parts[1].trim_end_matches(',');
+                let imm_s = parts[2];
+                if let Some(csr) = Self::csr_number(csr_s) {
+                    if let Ok(imm) = imm_s.parse::<u32>() {
+                        // csrrci x0, csr, zimm
+                        self.emit(i_type(csr as i32, imm & 0x1F, 0x7, ZERO, OP_SYSTEM));
+                        return true;
+                    }
+                }
+                eprintln!("[RISCV] asm: bad csrci '{}'", line);
+                false
+            }
+            _ => false,
+        }
     }
 }
 
