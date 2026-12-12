@@ -863,20 +863,7 @@ impl RiscvBackend {
             }
 
             IrOp::Asm => {
-                // Enhanced inline asm for kernel work.
-                // Supports:
-                //   1. Raw 32-bit hex words          (backward compatible)
-                //   2. Simple mnemonics:
-                //        wfi / mret / ecall / ebreak
-                //        csrr  rd, csr
-                //        csrw  csr, rs
-                //        csrs  csr, rs
-                //        csrc  csr, rs
-                //        csrsi csr, zimm
-                //        csrci csr, zimm
-                //        jr    rs
-                //        ret
-                //   CSR can be a number or a known name (mstatus, mtvec, mepc, mie, mip, mscratch...)
+        
                 if let Some(Operand::Str(raw)) = instr.operands.first() {
                     self.emit_asm_string(raw);
                 }
@@ -898,10 +885,7 @@ impl RiscvBackend {
             }
 
             IrOp::SaveCtx => {
-                // Context layout (23 words = 92 bytes, 96 reserved):
-                //   [0..18] the 19 allocatable registers (PHYS_REGS order), [19] ra, [20] sp, [21] gp (return stack),
-                //   [22] resume address = the instruction right after this save sequence.
-                // Execution continues after save_ctx now, and again after any later restore_ctx of the same buffer.
+            
                 if let Some(Operand::Label(name)) = instr.operands.first() {
                     let base = self.ctx_base(name);
                     self.emit_li(T2, base);
