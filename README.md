@@ -1,163 +1,147 @@
-------------------------------------------------------------------------------------------
-# BedRock Programming Language
+<p align="center">
+  <img src="assets/banner.png" alt="BedRock. Built from the ground up. A systems language and its own compiler." width="100%">
+</p>
 
-BedRock is a low-level systems language for direct hardware control and OS-style work.
-High-level logic maps to fixed machine sequences with no hidden runtime and no leftover abstraction between your source and the binary.
+<p align="center">
+  <a href="https://bedrock.site.je">Website</a> ·
+  <a href="https://bedrock.site.je/documentation">Documentation</a> ·
+  <a href="https://bedrock.site.je/library">Library</a> ·
+  <a href="https://github.com/RaspGrasp/BedRock-Language-Open-Source/releases">Releases</a> ·
+  <a href="https://marketplace.visualstudio.com/items?itemName=mrDevRussia.bedrock-lang">VS Code extension</a>
+</p>
 
-## Core philosophy
+BedRock is a systems programming language for direct hardware control, with a compiler written from scratch in Rust. It emits machine code for RISC-V, MIPS and x86-64. There is no LLVM, no runtime and no external crate in between.
 
-Three rules drive the design.
+```c
+root BASE  = 0x80000000;
+root DATA  = 0x80010000;
+root STACK = 0x80020000;
 
-No Magic. What you write is what runs. 
-No GC no implicit allocations no virtual dispatch by default.
+fn add2(a, b) {
+    return a + b;
+}
 
-Byte-Level Validation. Output is raw words you can audit with a hex view or objdump.
+fn main() {
+    let z = add2(3, 4);
+    poke(0x3FC8F000, z);
+}
 
-Direct Hardware Control. 
-poke peek outb inb and asm reach memory and devices without an OS layer in the middle.
-
-## What you get
-
-A compiler from scratch in Rust with no LLVM middle end and no external crates in the foundation cut.
-
-Pipeline source to lexer to parser to types to verifier to IR to backend.
-
-Targets in the current foundation tree
-
-mips and mips-le raw binary  
-riscv RV32I/M raw binary  
-x86 Linux x86-64 ELF  
-ir text dump of BedRock-IR  
-arm listed as a stub only
-
-Driver binary is brc3 same entry as bedrockco or bedrock when those aliases are built.
-
-Docs for the language surface live at https://bedrock.abrdns.com
-
-
-## Compiler pipeline
-
-```text
-.source.br
-    │
-    ▼
-┌─────────┐
-│  Lexer  │  tokens + includes
-└────┬────┘
-     ▼
-┌─────────┐
-│ Parser  │  AST
-└────┬────┘
-     ▼
-┌────────────────┐
-│ Type inference │
-└────┬───────────┘
-     ▼
-┌──────────┐
-│ Verifier │
-└────┬─────┘
-     ▼
-┌─────────────────────┐
-│ Optimizer optional  │  -O 1..3
-└────┬────────────────┘
-     ▼
-┌────────────┐
-│ IR builder │  main entry when main exists
-└────┬───────┘
-     ▼
-┌──────────────────────────────┐
-│ Backend                      │
-│ mips │ mips-le │ riscv │ x86 │ ir
-└──────────────────────────────┘
-     ▼
-.bin  .elf  or  .ir
+loop {
+}
 ```
-
-One IR shared across targets. Raw asm hex stays architecture specific.
-
-## Project timeline
-
-Initial development of architecture and compiler logic started December 2025.
-
-Core engine work through early 2026 covered parsing typing IR and stress style checks on logic memory calls and register pressure.
-
-v2.3 added a real RISC-V backend beside MIPS and pushed past compile-only checks into hardware-facing validation including ESP-IDF style images and simulator runs on an RV core.
-
-v3 foundation cut hardened stack and call behaviour under spill pressure added hosted return into a C host when requested added an x86-64 ELF path and cleaned the CLI so -o version and targets behave in scripts.
-
-## Current status
-
-Phase multi-target compiler foundation plus early ecosystem tooling around packaging and boards.
-
-Language and IR direction remain the centre of the repo. Flash image helpers and board demos sit beside the compiler not inside every release binary claim.
-
-## Roadmap
-
-Keep backends honest under composition nested calls spilling hosted vs freestanding.
-
-Grow host path usefulness for subset self-hosting on Linux x86.
-
-Expand hardware-facing libraries and examples without pretending a full OS exists yet.
-
-ARM stays out of the supported set until it is real.
-
-## Build and run
 
 ```bash
-cargo build --release
-
-./path/to/brc3 --version
-./path/to/brc3 app.br --target riscv -o out/app.bin
-./path/to/brc3 app.br --target x86 -o app.elf
-./path/to/brc3 app.br --target ir
+brc3 app.br --target riscv -o app.bin
 ```
 
-## Links
+## Get started
 
-Language documentation:
+You need [Rust](https://rustup.rs). The compiler has no other dependencies.
 
-https://bedrock.abrdns.com
+```bash
+git clone https://github.com/RaspGrasp/BedRock-Language-Open-Source.git
+cd BedRock-Language-Open-Source/compiler
+cargo build --release
+```
 
+Compile the example that ships with the repository:
 
+```bash
+./target/release/brc3 ../examples/test.br --target riscv -o test.bin
+```
 
+See what the compiler does with it:
 
+```bash
+./target/release/brc3 ../examples/test.br --emit-ir
+```
 
-VS Code Marketplace publisher:
+A prebuilt 64-bit Linux binary is in [`bin/`](bin).
 
-https://marketplace.visualstudio.com/publishers/mrDevRussia
+## Three rules
 
+- **No magic.** What you write is what runs. No garbage collector, no implicit allocation, no virtual dispatch.
+- **Output you can audit.** The result is raw machine words. Open it in a hex viewer or `objdump`.
+- **Direct hardware control.** `peek`, `poke`, `inb`, `outb` and `asm` reach memory and devices with no layer in the middle.
 
+## The layers
 
+| Layer | What it is |
+|---|---|
+| **LabelOS** | The system: desktop shell, notification bar, radio and messaging apps |
+| **BRX** | The kernel, written in BedRock for the ESP32-C3 |
+| **BedRock** | The language |
+| **brc3** | The compiler: 18 Rust files, 8,858 lines |
+| **Machine code** | RISC-V, MIPS, x86-64 |
 
+This repository holds the language and the compiler. The kernel and the system are described in the [documentation](https://bedrock.site.je/documentation).
 
-VS Code BedRock extension:
+## Targets
 
-https://marketplace.visualstudio.com/items?itemName=mrDevRussia.bedrock-lang
+| `--target` | Output | State |
+|---|---|---|
+| `riscv` | `.bin`, RV32I/M | Supported |
+| `x86` | `.elf`, Linux x86-64 | Supported, see limits |
+| `mips`, `mips-le` | `.bin`, MIPS-32 | Supported, no recursion yet |
+| `ir` | `.ir`, readable BedRock IR | Supported |
+| `arm` | none | Stub only |
 
+`mips` is the default, so pass `--target` when you build for anything else.
 
+<details>
+<summary><b>All compiler options</b></summary>
 
+```text
+brc3 <file.br> [OPTIONS]
+brc3 ins <package>       install a package into ./brc3_lib
+brc3 list                list installed packages
 
-BedRock Library:
+-o, --output <path>      output file
+-t, --target <arch>      mips | mips-le | riscv | x86 | ir
+-O, --optimize <n>       0 to 3, experimental
+    --emit-ir            print the IR and stop
+    --no-color           plain output
+-V, --version
+-h, --help
+```
 
-https://github.com/RaspGrasp/brc3_lib
+</details>
 
+<details>
+<summary><b>How a program is compiled</b></summary>
 
+```mermaid
+flowchart TD
+  A[source.br] --> B[Lexer] --> C[Parser] --> D[Type inference] --> E[Verifier]
+  E --> F["Optimizer (optional)"] --> G[BedRock IR]
+  G --> H[RISC-V]
+  G --> I[MIPS]
+  G --> J[x86-64]
+```
 
+</details>
 
-Applied Examples:
+## Known limits
 
-https://github.com/RaspGrasp/BedRock-Language-Example-Apps
+BedRock publishes its limits next to its features. The December 2026 reference records 50 defects and 36 open questions, each with its file and line.
 
+- The same program can behave differently across targets: x86-64 computes in 64 bits, RISC-V and MIPS in 32.
+- The MIPS backend has no stack frames yet, so recursion breaks.
+- The compiler tree does not ship a test suite yet.
+- ARM is not implemented.
 
+The [v4.0 page](https://bedrock.site.je/v4) lists what has to be fixed before the next major version.
 
-Docs Repo:
+## More
 
-https://github.com/RaspGrasp/bedrock-docs
+- [BedRock Language Library](https://github.com/RaspGrasp/BedRock-Language-Library): bare-metal libraries and examples
+- [brc3_lib](https://github.com/RaspGrasp/brc3_lib): compiler packages
+- [bedrock-docs](https://github.com/RaspGrasp/bedrock-docs): documentation source
 
-<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/ad0e3225-618c-4f7c-8d56-11535713ecc0" />
+Found a bug? [Open an issue](https://github.com/RaspGrasp/BedRock-Language-Open-Source/issues) with the source file, the target and the output of `brc3 --version`.
 
-## Credit and scope
+## Credit
 
-Compiler core lexer parser typing IR optimizers and the long MIPS line are original project work. Later backend and tooling passes used assistants for review and grunt work with testing and ownership kept on the author side.
+BedRock is made by Karim Mohamed Hanafy Abdelgawad. The lexer, parser, typing, IR, optimizers and the MIPS backend are original project work. Later backend and tooling passes used AI assistants for review and routine work, with testing and ownership kept on the author's side.
 
-This README describes the language and the foundation compiler. It does not claim every peripheral demo on every MCU is complete.
+Released under the [MIT License](LICENSE).
