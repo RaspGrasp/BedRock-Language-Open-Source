@@ -1,0 +1,22 @@
+// expect: 2
+// strings: "AB" occupies two bytes followed by NUL padding, so exactly two of
+// the four bytes in its first word are non-zero
+fn test() @u32 {
+    let s = "AB";
+    let p = &s;
+    let w = peek(p) & 0xFFFFFFFF;
+    let n = 0;
+    if ((w & 255) != 0) {
+        n = n + 1;
+    }
+    if (((w >> 8) & 255) != 0) {
+        n = n + 1;
+    }
+    if (((w >> 16) & 255) != 0) {
+        n = n + 1;
+    }
+    if (((w >> 24) & 255) != 0) {
+        n = n + 1;
+    }
+    return n;
+}

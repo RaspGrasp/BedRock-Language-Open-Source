@@ -1,0 +1,14 @@
+// expect: 5
+// globals: a root variable written from a function
+root C = 0;
+fn bump() {
+    C = C + 1;
+}
+fn test() @u32 {
+    bump();
+    bump();
+    bump();
+    bump();
+    bump();
+    return C;
+}

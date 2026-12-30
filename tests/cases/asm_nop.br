@@ -1,0 +1,9 @@
+// expect: 3
+// inline asm: 0x00000013 is a nop on RISC-V and mtlo $zero on MIPS (harmless);
+// the x86 backend ignores asm text. The result must not change.
+fn test() @u32 {
+    let a = 1;
+    asm("00000013");
+    let b = 2;
+    return a + b;
+}

@@ -1,0 +1,7 @@
+// expect: 204
+// bitwise: 0xFF ^ 0x33
+fn test() @u32 {
+    let a = 0xF0 | 0x0F;
+    let b = 0x33 & 0xFF;
+    return a ^ b;
+}

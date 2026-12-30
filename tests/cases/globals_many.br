@@ -1,0 +1,10 @@
+// expect: 15
+// globals: five roots
+root A = 1;
+root B = 2;
+root C = 3;
+root D = 4;
+root E = 5;
+fn test() @u32 {
+    return A + B + C + D + E;
+}

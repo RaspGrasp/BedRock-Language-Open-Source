@@ -1,0 +1,6 @@
+// expect: 0
+// integer edge case: 2^16 * 2^16 wraps to 0 in 32 bits
+fn test() @u32 {
+    let a = 65536;
+    return a * a;
+}

@@ -1,0 +1,7 @@
+// expect: 2
+// a variable shift count is taken modulo 32 on a 32-bit value
+fn test() @u32 {
+    let x = 1;
+    let n = 33;
+    return x << n;
+}

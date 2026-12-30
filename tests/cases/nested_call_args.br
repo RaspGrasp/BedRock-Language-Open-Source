@@ -1,0 +1,8 @@
+// expect: 720
+// functions: three-level nested call in an argument
+fn id(x) @u32 {
+    return x;
+}
+fn test() @u32 {
+    return id(id(id(720)));
+}

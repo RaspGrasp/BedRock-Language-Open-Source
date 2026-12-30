@@ -1,0 +1,17 @@
+// expect: 3
+// branches: three levels of nesting
+fn test() @u32 {
+    let a = 1;
+    let b = 2;
+    let r = 0;
+    if (a == 1) {
+        if (b == 2) {
+            if (a + b == 3) {
+                r = 3;
+            } else {
+                r = 4;
+            }
+        }
+    }
+    return r;
+}

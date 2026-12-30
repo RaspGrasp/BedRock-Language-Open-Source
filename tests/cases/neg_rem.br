@@ -1,0 +1,11 @@
+// expect: 1
+// integer edge case: signed remainder keeps the dividend's sign, -7 % 2 = -1
+fn test() @u32 {
+    let a @i32 = 0 - 7;
+    let b @i32 = 2;
+    let q = a % b;
+    if (q == 0 - 1) {
+        return 1;
+    }
+    return 0;
+}

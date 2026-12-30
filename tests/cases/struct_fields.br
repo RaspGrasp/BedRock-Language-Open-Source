@@ -1,0 +1,12 @@
+// expect: 7
+// structs: field write and read on a local instance
+struct Point {
+    x @u32,
+    y @u32
+}
+fn test() @u32 {
+    let p @Point;
+    p.x = 3;
+    p.y = 4;
+    return p.x + p.y;
+}

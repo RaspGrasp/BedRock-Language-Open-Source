@@ -1,0 +1,5 @@
+// expect: 3735928559
+// integer edge case: 32-bit immediate 0xDEADBEEF
+fn test() @u32 {
+    return 0xDEADBEEF;
+}

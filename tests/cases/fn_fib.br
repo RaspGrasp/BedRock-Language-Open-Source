@@ -1,0 +1,11 @@
+// expect: 6765
+// functions: double recursion, fib(20)
+fn fib(n) @u32 {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+fn test() @u32 {
+    return fib(20);
+}

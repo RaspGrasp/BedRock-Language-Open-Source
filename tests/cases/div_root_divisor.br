@@ -1,0 +1,6 @@
+// expect: 20
+// arithmetic: dividing by a root variable divides by its value
+root D = 80;
+fn test() @u32 {
+    return 1600 / D;
+}

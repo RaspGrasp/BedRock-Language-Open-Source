@@ -1,0 +1,14 @@
+// expect: 21
+// loops: break leaves the loop early, 0+1+..+6
+fn test() @u32 {
+    let i = 0;
+    let s = 0;
+    while (i < 100) {
+        if (i == 7) {
+            break;
+        }
+        s = s + i;
+        i = i + 1;
+    }
+    return s;
+}

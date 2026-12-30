@@ -1,0 +1,11 @@
+// expect: 500500
+// loops: 1000 iterations, sum 1..1000
+fn test() @u32 {
+    let i = 1;
+    let s = 0;
+    while (i <= 1000) {
+        s = s + i;
+        i = i + 1;
+    }
+    return s;
+}

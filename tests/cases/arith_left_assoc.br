@@ -1,0 +1,7 @@
+// expect: 15
+// arithmetic: - and / are left associative
+fn test() @u32 {
+    let a = 10 - 3 - 2;
+    let b = 100 / 5 / 2;
+    return a + b;
+}

@@ -1,0 +1,6 @@
+// expect: 55
+// arrays: a literal's elements are four bytes apart, so &a + 16 is the last
+fn test() @u32 {
+    let a @u32 = [11, 22, 33, 44, 55];
+    return peek(&a + 16);
+}

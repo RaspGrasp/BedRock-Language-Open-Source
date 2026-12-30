@@ -1,0 +1,15 @@
+// BedRock bare-metal kernel, milestone 1: write a line to VGA text memory.
+// Each VGA cell is one character byte plus one attribute byte (0x0F = white
+// on black), so one 64-bit poke paints four cells.
+
+fn put64(cell, packed) {
+    poke(cell, packed);
+}
+
+fn main() {
+    put64(0xB8000, 0x0F520F640F650F42);
+    put64(0xB8008, 0x0F200F6B0F630F6F);
+
+    loop {
+    }
+}

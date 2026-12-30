@@ -1,0 +1,14 @@
+// expect: 394
+// functions: ten parameters with live locals at the call site
+fn w10(a, b, c, d, e, f, g, h, i, j) @u32 {
+    let r = a * 1 + b * 2 + c * 3 + d * 4 + e * 5;
+    r = r + f * 6 + g * 7 + h * 8 + i * 9 + j * 10;
+    return r;
+}
+fn test() @u32 {
+    let p = 1;
+    let q = 2;
+    let s = p + q;
+    let t = s * 2;
+    return w10(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) + s + t;
+}

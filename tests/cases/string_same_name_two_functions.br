@@ -1,0 +1,16 @@
+// expect: 65066
+// targets: x86   (the assertion reads a string byte, which is little-endian specific)
+// strings: two functions with a local of the same name keep their own literal
+fn f1() @u32 {
+    let s = "AAA";
+    return peek(&s) & 255;
+}
+fn f2() @u32 {
+    let s = "BBB";
+    return peek(&s) & 255;
+}
+fn test() @u32 {
+    let a = f1();
+    let b = f2();
+    return a * 1000 + b;
+}

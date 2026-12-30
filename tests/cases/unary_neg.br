@@ -1,0 +1,6 @@
+// expect: 5
+// unary minus is 0 - x
+fn test() @u32 {
+    let x = -5;
+    return 0 - x;
+}

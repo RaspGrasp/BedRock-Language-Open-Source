@@ -1,0 +1,11 @@
+// expect: 55
+// globals: a root variable accumulated in a loop
+root S = 0;
+fn test() @u32 {
+    let i = 1;
+    while (i <= 10) {
+        S = S + i;
+        i = i + 1;
+    }
+    return S;
+}

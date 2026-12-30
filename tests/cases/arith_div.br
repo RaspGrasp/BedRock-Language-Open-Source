@@ -1,0 +1,5 @@
+// expect: 14
+// arithmetic: integer division truncates
+fn test() @u32 {
+    return 100 / 7;
+}

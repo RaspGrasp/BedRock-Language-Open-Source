@@ -1,0 +1,12 @@
+// expect: 165
+// arrays: every element of a five-element literal, last element included
+fn test() @u32 {
+    let a @u32 = [11, 22, 33, 44, 55];
+    let i = 0;
+    let s = 0;
+    while (i < 5) {
+        s = s + a[i];
+        i = i + 1;
+    }
+    return s;
+}

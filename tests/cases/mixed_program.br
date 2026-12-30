@@ -1,0 +1,25 @@
+// expect: 100
+// integration: loops, calls, globals, arrays and memory in one program
+root TOTAL = 0;
+let TBL @u32 = [0, 0, 0, 0, 0];
+fn store(i, v) @u32 {
+    TBL[i] = v;
+    return v;
+}
+fn accum(v) @u32 {
+    TOTAL = TOTAL + v;
+    return TOTAL;
+}
+fn test() @u32 {
+    let i = 0;
+    while (i < 5) {
+        store(i, i * 10);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 5) {
+        accum(TBL[i]);
+        i = i + 1;
+    }
+    return TOTAL;
+}

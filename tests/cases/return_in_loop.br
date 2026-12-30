@@ -1,0 +1,15 @@
+// expect: 10
+// functions: return from inside a loop
+fn first_over(limit) @u32 {
+    let i = 0;
+    while (i < 100) {
+        if (i == limit) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 999;
+}
+fn test() @u32 {
+    return first_over(10);
+}

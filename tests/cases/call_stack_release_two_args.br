@@ -1,0 +1,15 @@
+// expect: 1000000
+// targets: x86
+// calls: two argument slots, same rule
+fn f(a, b) @u32 {
+    return a + b;
+}
+fn test() @u32 {
+    let s = 0;
+    let i = 0;
+    while (i < 1000000) {
+        s = f(i, 1);
+        i = i + 1;
+    }
+    return s;
+}

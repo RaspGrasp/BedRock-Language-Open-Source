@@ -1,0 +1,11 @@
+// expect: 1275
+// functions: recursion depth 50
+fn sum_to(n) @u32 {
+    if (n == 0) {
+        return 0;
+    }
+    return n + sum_to(n - 1);
+}
+fn test() @u32 {
+    return sum_to(50);
+}

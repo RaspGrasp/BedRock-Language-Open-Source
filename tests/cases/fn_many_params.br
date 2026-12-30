@@ -1,0 +1,16 @@
+// expect: 204
+// functions: eight parameters, each weighted by its position
+fn w8(a, b, c, d, e, f, g, h) @u32 {
+    let r = a * 1;
+    r = r + b * 2;
+    r = r + c * 3;
+    r = r + d * 4;
+    r = r + e * 5;
+    r = r + f * 6;
+    r = r + g * 7;
+    r = r + h * 8;
+    return r;
+}
+fn test() @u32 {
+    return w8(1, 2, 3, 4, 5, 6, 7, 8);
+}

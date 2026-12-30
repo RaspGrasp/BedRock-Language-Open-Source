@@ -1,0 +1,14 @@
+// expect: 65
+// functions: calls nested inside an argument list
+fn g(x) @u32 {
+    return x * 2;
+}
+fn h(x) @u32 {
+    return x + 1;
+}
+fn f(a, b) @u32 {
+    return a * 10 + b;
+}
+fn test() @u32 {
+    return f(g(3), h(4));
+}

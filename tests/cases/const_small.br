@@ -1,0 +1,5 @@
+// expect: 7
+// integer edge case: smallest non-zero immediate
+fn test() @u32 {
+    return 7;
+}

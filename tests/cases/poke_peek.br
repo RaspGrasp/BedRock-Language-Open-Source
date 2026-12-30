@@ -1,0 +1,7 @@
+// expect: 1234
+// memory: poke then peek the same address
+fn test() @u32 {
+    let buf @u32 = [0, 0, 0, 0];
+    poke(&buf, 1234);
+    return peek(&buf);
+}

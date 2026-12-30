@@ -2,6 +2,7 @@
 use crate::ir::{IrModule, IrOp, Operand};
 use crate::codegen::{Backend, SourceMapEntry};
 use std::collections::{HashMap, HashSet, VecDeque};
+use super::liveness;
 
 const BASE_ADDR: u32 = 0x80000000;
 // Defaults below are only fallbacks for when the source doesn't declare
@@ -10,6 +11,14 @@ const BASE_ADDR: u32 = 0x80000000;
 // overrides them via `root BASE`, `root STACK`, `root DATA` in source.
 const DEFAULT_STACK_OFFSET: u32 = 0x20000;
 const DEFAULT_DATA_OFFSET:  u32 = 0x10000;
+
+/// Space reserved for the stack between the end of the data region and the
+/// initial stack pointer (the stack grows down from it).
+const STACK_RESERVE: u32 = 0x10000;
+
+fn align16(a: u32) -> u32 {
+    (a.wrapping_add(15)) & !15
+}
 
 /// Minimum spill frame (bytes). Actual frame grows with register pressure.
 const MIN_SPILL_FRAME: i32 = 0x200; // default; grows if register pressure is higher
@@ -97,6 +106,11 @@ struct RegAlloc {
     free:       VecDeque<u32>,
     spill_base: u32,
     next_spill: u32,
+    /// Last instruction at which each vreg is live (see liveness.rs); a
+    /// register is reusable only after that point.
+    last_live:  HashMap<String, usize>,
+    pos:        usize,
+    pinned:     HashSet<String>,
 }
 
 impl RegAlloc {
@@ -107,14 +121,45 @@ impl RegAlloc {
             free:       PHYS_REGS.iter().copied().collect(),
             spill_base: 0x100,
             next_spill: 0x100,
+            last_live:  HashMap::new(),
+            pos:        0,
+            pinned:     HashSet::new(),
+        }
+    }
+
+    fn set_pos(&mut self, pos: usize) {
+        if pos != self.pos {
+            self.pos = pos;
+            self.pinned.clear();
+        }
+    }
+
+    fn release_dead(&mut self) {
+        if self.last_live.is_empty() { return; }
+        let pos = self.pos;
+        let dead: Vec<String> = self
+            .map
+            .iter()
+            .filter(|(n, _)| {
+                !self.pinned.contains(*n)
+                    && self.last_live.get(*n).map_or(true, |&last| last < pos)
+            })
+            .map(|(n, _)| n.clone())
+            .collect();
+        for n in dead {
+            if let Some(r) = self.map.remove(&n) {
+                if !self.free.contains(&r) { self.free.push_back(r); }
+            }
         }
     }
 
     fn alloc(&mut self, name: &str) -> AllocResult {
         if let Some(&r) = self.map.get(name) { return AllocResult::Reg(r); }
         if let Some(&off) = self.spilled.get(name) { return AllocResult::Spill(off); }
+        self.release_dead();
         if let Some(r) = self.free.pop_front() {
             self.map.insert(name.to_string(), r);
+            self.pinned.insert(name.to_string());
             AllocResult::Reg(r)
         } else {
             let off = self.next_spill;
@@ -129,6 +174,7 @@ impl RegAlloc {
         self.spilled.clear();
         self.free = PHYS_REGS.iter().copied().collect();
         self.next_spill = self.spill_base;
+        self.pinned.clear();
     }
 }
 
@@ -180,6 +226,17 @@ pub struct RiscvBackend {
     next_data:    u32,
     data_symbols: HashMap<String, u32>,
     root_vars:    HashSet<String>,
+
+    // ---- layout ------------------------------------------------------
+    // Where DATA and STACK go when the source does not pin them: after the
+    // code that was actually emitted, settled by re-emitting until stable.
+    layout_data:    u32,
+    layout_stack:   u32,
+    data_ovr:       Option<u32>,
+    stack_ovr:      Option<u32>,
+    last_code_end:  u32,
+    last_data_end:  u32,
+    cur_index:      usize,
 }
 
 impl RiscvBackend {
@@ -212,6 +269,13 @@ impl RiscvBackend {
             next_data:    BASE_ADDR.wrapping_add(DEFAULT_DATA_OFFSET),
             data_symbols: HashMap::new(),
             root_vars:    HashSet::new(),
+            layout_data:   0,
+            layout_stack:  0,
+            data_ovr:      None,
+            stack_ovr:     None,
+            last_code_end: 0,
+            last_data_end: 0,
+            cur_index:     0,
         }
     }
 
@@ -459,6 +523,13 @@ impl RiscvBackend {
         for instr in &module.instructions {
             if instr.op == IrOp::Rdf {
                 if let Operand::VReg(name) = &instr.operands[0] {
+                    // BASE / DATA / STACK / HOSTED are configuration, not
+                    // variables: they must not get a data slot (with the
+                    // default DATA offset that slot can land inside the code
+                    // region and corrupt it).
+                    if matches!(name.as_str(), "BASE" | "DATA" | "STACK" | "HOSTED") {
+                        continue;
+                    }
                     if !self.data_symbols.contains_key(name) {
                         self.root_vars.insert(name.clone());
                         if used_as_label.contains(name) {
@@ -483,8 +554,9 @@ impl RiscvBackend {
             }
         }
 
-        for instr in &module.instructions {
+        for (i, instr) in module.instructions.iter().enumerate() {
             self.current_line += 1;
+            self.cur_index = i;
             self.emit_instr(instr);
         }
 
@@ -493,7 +565,8 @@ impl RiscvBackend {
     }
 
       fn emit_instr(&mut self, instr: &crate::ir::IrInstr) {
-    
+        self.alloc.set_pos(self.cur_index);
+
         match &instr.op {
             IrOp::Mk | IrOp::Mf | IrOp::Pop | IrOp::Comment | IrOp::Rdf => {}
             _ => self.ensure_spill_frame(),
@@ -565,6 +638,9 @@ impl RiscvBackend {
             IrOp::Rdf => {
                 if instr.operands.len() < 2 { return; }
                 if let Operand::VReg(name) = &instr.operands[0] {
+                    if matches!(name.as_str(), "BASE" | "DATA" | "STACK" | "HOSTED") {
+                        return;      // configuration only, no storage
+                    }
                     let addr = *self.data_symbols.get(name).unwrap_or(&0);
                     let src = self.operand_to_reg(&instr.operands[1], T1);
                     self.emit_li(T2, addr);
@@ -584,7 +660,7 @@ impl RiscvBackend {
                 }
             }
 
-            IrOp::Bri => {
+            IrOp::Bri | IrOp::Put => {
                 if instr.operands.len() < 2 { return; }
                 let val  = self.operand_to_reg(&instr.operands[0], T1);
                 let addr = self.operand_to_reg(&instr.operands[1], T2);
@@ -798,9 +874,6 @@ impl RiscvBackend {
 
                     let adj = self.arg_bytes as i32;
 
-                    // Fixed slot for RA inside the caller's frame (below spill_base 0x100)
-                    const RA_SLOT: i32 = 0x3C;
-
                     let mut saved: Vec<(u32, i32)> = Vec::new();
                     let mut regs_used: Vec<u32> = self.alloc.map.values().copied().collect();
                     regs_used.sort_unstable();
@@ -808,8 +881,11 @@ impl RiscvBackend {
                     let mut off: i32 = 0x40;
                     for reg in regs_used { saved.push((reg, off)); off += 4; }
 
+                    // Saved above the pushed arguments: after the callee pops
+                    // them SP is back at the frame base, so the restore uses
+                    // the unshifted offsets.
                     for &(reg, o) in &saved {
-                        self.emit(sw(reg, SP, o));
+                        self.emit(sw(reg, SP, o + adj));
                     }
 
                     // Save return address in the caller's frame (not on GP).
@@ -821,7 +897,7 @@ impl RiscvBackend {
                     self.emit(addi(GP, GP, 4));
 
                     for &(reg, o) in &saved {
-                        self.emit(lw(reg, SP, o - adj));
+                        self.emit(lw(reg, SP, o));
                     }
 
                     self.arg_bytes = 0;
@@ -847,7 +923,7 @@ impl RiscvBackend {
                 }
             }
 
-            IrOp::Inb | IrOp::Peek => {
+            IrOp::Inb | IrOp::Inw | IrOp::Peek => {
                 if instr.operands.len() < 2 { return; }
                 let dst  = self.dest_reg(&instr.operands[0]);
                 let addr = self.operand_to_reg(&instr.operands[1], T2);
@@ -855,7 +931,7 @@ impl RiscvBackend {
                 self.writeback_if_spilled(&instr.operands[0], dst);
             }
 
-            IrOp::Outb | IrOp::Poke => {
+            IrOp::Outb | IrOp::Outw | IrOp::Poke => {
                 if instr.operands.len() < 2 { return; }
                 let val  = self.operand_to_reg(&instr.operands[0], T1);
                 let addr = self.operand_to_reg(&instr.operands[1], T2);
@@ -879,6 +955,13 @@ impl RiscvBackend {
 
             IrOp::Bnw => {}
 
+            IrOp::Interrupt => {
+                eprintln!("[CODEGEN] interrupt(n) is only implemented for x86-64");
+            }
+            IrOp::Jump => {
+                // not supported on this backend yet: no indirect jump
+                eprintln!("[CODEGEN] jump(addr) is only implemented for x86-64");
+            }
             IrOp::IntDisable => {
                 let csr_mstatus: i32 = 0x300;
                 self.emit(i_type(csr_mstatus, 0x8, 0x7, ZERO, OP_SYSTEM));
@@ -915,6 +998,15 @@ impl RiscvBackend {
                 }
             }
 
+            IrOp::SetCr3 => {
+                eprintln!("[CODEGEN] set_cr3 is only implemented for x86-64");
+            }
+            IrOp::Cr2 => {
+                eprintln!("[CODEGEN] cr2 is only implemented for x86-64");
+            }
+            IrOp::UserEnter => {
+                eprintln!("[CODEGEN] user_enter is only implemented for x86-64");
+            }
             IrOp::Comment => {}
         }
     }
@@ -1147,22 +1239,39 @@ impl RiscvBackend {
 
 impl Backend for RiscvBackend {
     fn compile(&mut self, module: &IrModule) -> Vec<u8> {
-        // Conditional branches only reach +-4KB. Compile; if some branch was out of range,
-        // compile again with those branches emitted in the long form (deterministic ordinals).
+        // Two things are settled by recompiling:
+        //  * conditional branches only reach +-4KB, and big frames need a
+        //    two-instruction prologue (deterministic ordinals);
+        //  * the data and stack regions must sit after the emitted code, and
+        //    moving them changes the instructions that build their addresses.
         self.long_branches.clear();
         self.big_funcs.clear();
-        loop {
-            self.new_long.clear();
-            self.new_big.clear();
-            let out = self.compile_once(module);
-            if self.new_long.is_empty() && self.new_big.is_empty() {
+        self.layout_data  = 0;
+        self.layout_stack = 0;
+        for _attempt in 0..6 {
+            let out = loop {
+                self.new_long.clear();
+                self.new_big.clear();
+                let out = self.compile_once(module);
+                if self.new_long.is_empty() && self.new_big.is_empty() {
+                    break out;
+                }
+                let add: Vec<usize> = self.new_long.iter().copied().collect();
+                self.long_branches.extend(add);
+                let addb: Vec<usize> = self.new_big.iter().copied().collect();
+                self.big_funcs.extend(addb);
+            };
+            let want_data = self.data_ovr
+                .unwrap_or_else(|| align16(self.last_code_end).wrapping_add(0x100));
+            let want_stack = self.stack_ovr
+                .unwrap_or_else(|| align16(self.last_data_end).wrapping_add(STACK_RESERVE));
+            if want_data == self.layout_data && want_stack == self.layout_stack {
                 return out;
             }
-            let add: Vec<usize> = self.new_long.iter().copied().collect();
-            self.long_branches.extend(add);
-            let addb: Vec<usize> = self.new_big.iter().copied().collect();
-            self.big_funcs.extend(addb);
+            self.layout_data  = want_data;
+            self.layout_stack = want_stack;
         }
+        self.compile_once(module)
     }
 
     fn get_source_map(&self) -> Vec<SourceMapEntry> {
@@ -1188,10 +1297,11 @@ impl RiscvBackend {
         self.root_vars.clear();
         self.data_symbols.clear();
         self.hosted = false;
-
-        // Reset to defaults; each is independently overridable below.
-        self.stack_addr = self.base_addr.wrapping_add(DEFAULT_STACK_OFFSET);
-        self.data_addr  = self.base_addr.wrapping_add(DEFAULT_DATA_OFFSET);
+        self.base_addr  = BASE_ADDR;
+        self.stack_addr = 0;
+        self.data_addr  = 0;
+        self.data_ovr   = None;
+        self.stack_ovr  = None;
 
         // First pass: let the SOURCE decide every address explicitly.
         // No chip is assumed here — BASE/STACK/DATA are independent knobs.
@@ -1202,15 +1312,26 @@ impl RiscvBackend {
                 {
                     match name.as_str() {
                         "BASE"   => self.base_addr  = *val as u32,
-                        "STACK"  => self.stack_addr = *val as u32,  // now drives SP directly
-                        "DATA"   => self.data_addr  = *val as u32,  // now independent of STACK
-                        "HOSTED" => self.hosted = *val != 0,        // NEW: opt into hosted mode
+                        "STACK"  => self.stack_ovr  = Some(*val as u32),
+                        "DATA"   => self.data_ovr   = Some(*val as u32),
+                        "HOSTED" => self.hosted = *val != 0,
                         _ => {}
                     }
                 }
             }
         }
+        // Anything the source did not pin goes after the code (see compile()):
+        // a large program pushes its data and stack up instead of overwriting
+        // itself. The first attempt uses the classic offsets.
+        self.data_addr = self.data_ovr
+            .or(if self.layout_data != 0 { Some(self.layout_data) } else { None })
+            .unwrap_or_else(|| self.base_addr.wrapping_add(DEFAULT_DATA_OFFSET));
+        self.stack_addr = self.stack_ovr
+            .or(if self.layout_stack != 0 { Some(self.layout_stack) } else { None })
+            .unwrap_or_else(|| self.data_addr.wrapping_add(DEFAULT_STACK_OFFSET));
         self.next_data = self.data_addr;
+        self.alloc.last_live = liveness::last_live(module);
+        self.alloc.pos       = 0;
 
         // GP now serves as a dedicated return-address stack, kept far
         // away from SP's region (arguments/spills) so the two can never
@@ -1236,6 +1357,9 @@ impl RiscvBackend {
         self.emit_li(SP, self.stack_addr);
 
         self.emit_module(module);
+
+        self.last_code_end = self.base_addr.wrapping_add((self.code.len() as u32) * 4);
+        self.last_data_end = self.next_data;
 
         self.code.iter()
             .flat_map(|&w| w.to_le_bytes().to_vec())

@@ -1,93 +1,47 @@
-# BedRock Compiler (`brc3`)
+# BedRock Compiler (`brcx`) — v4.0.0
 
-**Version:** 1.0.0-foundation + packages
+Breaking release. See [RELEASE_NOTES_v4.0.0.md](RELEASE_NOTES_v4.0.0.md).
 
-Multi-target compiler for the BedRock systems language.
-Pipeline: **source → lexer → parser → types → verifier → IR → backend**.
-
-No external Rust crates. Bare-metal oriented; optional hosted Linux x86-64 ELF.
-
----
-
-## Install / build
+> **This tree carries the 30 December 2026 changes.** Four defects are fixed on
+> top of the 24 December package - a call leaked its argument slots on the
+> stack, an array literal was written into the data segment twice, an operand
+> naming a root variable was loaded through the register that held the other
+> operand, and string and array labels were shared across functions - and the
+> compiler now turns on ANSI colour for the Windows console itself and decides
+> colour from stdout rather than stderr. The four codegen fixes have regression
+> cases in `tests/cases/`; the console path is Windows-only and is not exercised
+> by the suite. All five have entries in `CHANGELOG.md` and `PATCH-NOTES.txt`. `START-HERE.txt` opens with the details. Build it the same
+> way: `cargo build --release`, then `./target/release/brcx app.brx --target
+> x86-linux -o app`. The prebuilt binaries in `bin-linux-x86_64/` and `dist/`
+> come from this tree.
 
 ```bash
 cargo build --release
-# binary: target/release/brc3
+./target/release/brcx app.brx --target riscv32 -o app.bin
 ```
 
----
+## Values are one 32-bit word
 
-## Targets
+Every value in BedRock is a single 32-bit word. That is a design decision, not an
+unfinished feature. The targets this compiler aims at have 32-bit addresses and
+pointers, and their registers, loads, stores and arithmetic are built around a
+32-bit word. u64 and i64 are not supported, and the compiler refuses them with a
+diagnostic instead of truncating them quietly. When a program needs more than 32
+bits, keep the value in a pair of u32 variables and carry the high half yourself:
+add the low halves, then add the high halves plus the carry out of the low add.
+The same shape covers 64-bit counters, timestamps and addresses.
 
-| `--target` | Output | Status |
-|------------|--------|--------|
-| `mips` (default) | `.bin` | supported |
-| `mips-le` | `.bin` | supported |
-| `riscv` | `.bin` | supported (RV32I/M) |
-| `x86` | `.elf` | supported (Linux x86-64) |
-| `ir` | `.ir` | supported |
-| `arm` | — | **stub only** |
+- Binary: **brcx** (shim **brc3** deprecated)
+- Extension: **.brx** (`.br` deprecated)
+- `--target` required
+- `--optimize` removed
 
----
+## Credit and scope
 
-## Usage
+Compiler core lexer parser typing IR optimizers and the long MIPS line are
+original project work. Later backend and tooling passes used assistants for
+review and grunt work with testing and ownership kept on the author side.
 
-```bash
-brc3 <file.br> [OPTIONS]
-brc3 ins <package>
-brc3 list
-
-  -o, --output <path>     output file (default: <source>.bin|.elf|.ir)
-  -t, --target <arch>     mips | mips-le | riscv | x86 | ir
-  -O, --optimize <n>      0..3
-      --emit-ir           dump IR to stdout
-      --bridge            legacy AST→MIPS (mips only)
-      --no-color          disable ANSI colors
-  -V, --version
-  -h, --help
-```
-
-### Packages
-
-```bash
-brc3 ins mathutils
-brc3 list
-```
-
-Installed packages land in `./brc3_lib/` (created automatically).
-`include "mathutils";` or `include "mathutils.br";` resolves from:
-1. directory of the source file
-2. `./brc3_lib/`
-3. `$HOME/brc3_lib` and `$HOME/.brc3/lib`
-4. `/usr/local/lib/brc3_lib`
-
-Registry URL (edit in `src/main.rs` → `REGISTRY_BASE`):
-`https://raw.githubusercontent.com/bedrock-lang/brc3-packages/main`
-
-### Examples
-
-```bash
-brc3 app.br --target riscv -o out/app.bin
-brc3 app.br --target x86 -o app.elf
-brc3 app.br --target ir
-brc3 app.br --optimize 2 --target mips
-brc3 ins kerlib
-```
-
----
-
-## Package website
-
-See `packages-site/index.html` — static front-end that lists every `.br` file from your GitHub packages repo via the GitHub API.
-
----
-
-## Limits (foundation)
-
-- ARM backend not implemented.
-- Optimizer is AST-level; treat as experimental.
-- Download uses `curl` (must be on PATH).
-- Not a drop-in replacement for GCC/LLVM toolchains.
-
-Docs: https://bedrock.abrdns.com
+The test suite, the differential fuzzer and the corpus runner in `tests/` came
+out of that review work. They are part of the repository so the claims above can
+be checked by running them.

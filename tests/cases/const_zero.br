@@ -1,0 +1,6 @@
+// expect: 0
+// integer edge case: zero
+fn test() @u32 {
+    let z = 0;
+    return z;
+}

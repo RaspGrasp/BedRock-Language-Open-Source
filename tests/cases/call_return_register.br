@@ -1,0 +1,10 @@
+// expect: 42
+// functions: the value a callee returns must reach the caller.
+// This is the MIPS __a0 mapping: the IR reads every call result from %__a0.
+fn answer() @u32 {
+    return 42;
+}
+fn test() @u32 {
+    let r = answer();
+    return r;
+}

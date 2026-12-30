@@ -1,0 +1,13 @@
+// expect: 0
+// logic: || does not evaluate its right operand when the left is true
+root N = 0;
+fn side() @u32 {
+    N = N + 1;
+    return 1;
+}
+fn test() @u32 {
+    if (1 || side()) {
+        N = N + 0;
+    }
+    return N;
+}

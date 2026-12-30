@@ -1,0 +1,10 @@
+// expect: 1
+// data layout: an array declared before a string sits before it in memory
+fn test() @u32 {
+    let a @u32 = [1, 2, 3];
+    let s = "AB";
+    if (&a < &s) {
+        return 1;
+    }
+    return 0;
+}

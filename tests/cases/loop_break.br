@@ -1,0 +1,12 @@
+// expect: 5
+// loops: unconditional loop with break
+fn test() @u32 {
+    let s = 0;
+    loop {
+        s = s + 1;
+        if (s == 5) {
+            break;
+        }
+    }
+    return s;
+}

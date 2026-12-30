@@ -1,0 +1,6 @@
+// expect: 44
+// integer edge case: u8 wraps, 300 & 0xff
+fn test() @u32 {
+    let x @u8 = 200 + 100;
+    return x;
+}

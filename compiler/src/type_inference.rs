@@ -73,7 +73,8 @@ impl TypeInferencer {
 
 
     pub fn run(&mut self, stmts: Vec<Statement>) -> Vec<Statement> {
-    
+
+        self.reject_wide_types(&stmts);
         self.prescan_functions(&stmts);
 
    
@@ -87,6 +88,49 @@ impl TypeInferencer {
         result
     }
 
+
+    /// u64/i64 used to be accepted and then silently kept only their low 32
+    /// bits, so `let big @u64 = 5000000000;` produced a wrong answer with no
+    /// diagnostic. Every value in this compiler is one 32-bit word, so the
+    /// honest answer is to refuse the type instead of miscompiling it.
+    fn reject_wide_types(&mut self, stmts: &[Statement]) {
+        fn check(inf: &mut TypeInferencer, kind: &TypeKind, what: &str) {
+            if *kind == TypeKind::U64 || *kind == TypeKind::I64 {
+                inf.error(&format!(
+                    "type '{}' is not supported for {}: every BedRock value is one 32-bit word, so 64-bit values would be silently truncated. Use u32/i32, or keep the high and low halves in two u32 variables.",
+                    kind.name(), what));
+            }
+        }
+        for stmt in stmts {
+            match stmt {
+                Statement::Let(name, _, k) => check(self, k, &format!("'{}'", name)),
+                Statement::Root(name, _, k) => check(self, k, &format!("root '{}'", name)),
+                Statement::ArrayDefine(name, _, k) => {
+                    check(self, k, &format!("array '{}'", name))
+                }
+                Statement::StructDefine(name, fields) => {
+                    for (f, k) in fields {
+                        check(self, k, &format!("field '{}.{}'", name, f));
+                    }
+                }
+                Statement::FunctionDefine(name, params, body, ret) => {
+                    check(self, ret, &format!("the return type of '{}'", name));
+                    for (p, k) in params {
+                        check(self, k, &format!("parameter '{}' of '{}'", p, name));
+                    }
+                    self.reject_wide_types(body);
+                }
+                Statement::Loop(body) => self.reject_wide_types(body),
+                Statement::While(_, body) => self.reject_wide_types(body),
+                Statement::If(_, a, b) => {
+                    self.reject_wide_types(a);
+                    if let Some(b) = b { self.reject_wide_types(b); }
+                }
+                Statement::IntHandler(_, body) => self.reject_wide_types(body),
+                _ => {}
+            }
+        }
+    }
 
     fn prescan_functions(&mut self, stmts: &[Statement]) {
         for stmt in stmts {
@@ -314,6 +358,7 @@ impl TypeInferencer {
 
     fn infer_expr(&mut self, expr: Expression) -> Expression {
         match expr {
+            Expression::Cr2 => Expression::Cr2,
 
             Expression::Number(n, kind) => {
                 let resolved = if kind == TypeKind::Unknown {
@@ -373,6 +418,21 @@ impl TypeInferencer {
                 Expression::Peek(Box::new(self.infer_expr(*addr)))
             }
 
+            Expression::Cast(inner, kind) => {
+                if kind == TypeKind::U64 || kind == TypeKind::I64 {
+                    self.error(&format!(
+                        "cannot cast to '{}': every BedRock value is one 32-bit word. Use u32/i32, or keep the high and low halves in two u32 variables.",
+                        kind.name()));
+                }
+                if kind == TypeKind::Bool {
+                    self.error("cannot cast to 'bool': compare instead, e.g. (x != 0)");
+                }
+                Expression::Cast(Box::new(self.infer_expr(*inner)), kind)
+            }
+
+            Expression::Inw(port) => {
+                Expression::Inw(Box::new(self.infer_expr(*port)))
+            }
             Expression::Inb(port) => {
                 Expression::Inb(Box::new(self.infer_expr(*port)))
             }
@@ -442,9 +502,11 @@ impl TypeInferencer {
                     }
                 }
             }
+            Expression::Cast(_, kind) => kind.clone(),
             Expression::AddressOf(_) => TypeKind::U32,
             Expression::Peek(_)             => TypeKind::Unknown,
             Expression::Inb(_)              => TypeKind::U8,
+            Expression::Inw(_)              => TypeKind::U16,
             Expression::Call(name, _)       => {
                 self.env.get_func(name)
                     .map(|sig| sig.return_type.clone())

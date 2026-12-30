@@ -1,0 +1,6 @@
+// expect: 1
+// arithmetic: the remainder against a root variable uses its value too
+root D = 80;
+fn test() @u32 {
+    return 1601 % D;
+}

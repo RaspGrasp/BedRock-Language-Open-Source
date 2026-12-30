@@ -1,0 +1,5 @@
+// expect: 47
+// expressions: deeply nested arithmetic
+fn test() @u32 {
+    return (((1 + 2) * (3 + 4)) + (5 * 6)) / 2 + 22;
+}

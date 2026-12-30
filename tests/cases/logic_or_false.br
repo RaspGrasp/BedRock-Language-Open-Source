@@ -1,0 +1,8 @@
+// expect: 0
+// logic: || with both operands false
+fn test() @u32 {
+    if (0 || 0) {
+        return 1;
+    }
+    return 0;
+}

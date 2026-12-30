@@ -1,0 +1,7 @@
+// expect: 305419896
+// memory: a 32-bit value survives a store and a load
+fn test() @u32 {
+    let buf @u32 = [0, 0, 0, 0];
+    poke(&buf, 305419896);
+    return peek(&buf);
+}

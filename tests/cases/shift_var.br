@@ -1,0 +1,8 @@
+// expect: 24
+// integer edge case: shift by a variable amount, 8 + 16
+fn test() @u32 {
+    let s = 3;
+    let a = 1 << s;
+    let b = 256 >> 4;
+    return a + b;
+}

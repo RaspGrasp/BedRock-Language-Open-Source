@@ -1,0 +1,13 @@
+// expect: 76082
+// targets: x86   (the assertion reads a string byte, which is little-endian specific)
+// strings: a local shadows a file-scope string of the same name
+let G = "ROOT";
+fn f() @u32 {
+    let G = "LOC";
+    return peek(&G) & 255;
+}
+fn test() @u32 {
+    let a = f();
+    let b = peek(&G) & 255;
+    return a * 1000 + b;
+}

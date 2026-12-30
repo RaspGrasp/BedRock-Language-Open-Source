@@ -1,0 +1,7 @@
+// expect: 1
+// 32-bit add wraps: the carry must not survive in the high half
+fn test() @u32 {
+    let a = 4294967295;
+    let b = 2;
+    return a + b;
+}

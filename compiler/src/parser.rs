@@ -82,17 +82,25 @@
 
 
 
+   fn is_type_name(name: &str) -> bool {
+        matches!(name.to_ascii_lowercase().as_str(),
+            "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "bool")
+   }
+
    fn parse_type(&mut self) -> TypeKind {
     match self.peek() {
-        Token::U8  => { self.advance(); TypeKind::U8  }
-        Token::U16 => { self.advance(); TypeKind::U16 }
-        Token::U32 => { self.advance(); TypeKind::U32 }
-        Token::U64 => { self.advance(); TypeKind::U64 }
-        Token::I8  => { self.advance(); TypeKind::I8  }
-        Token::I16 => { self.advance(); TypeKind::I16 }
-        Token::I32 => { self.advance(); TypeKind::I32 }
-        Token::I64 => { self.advance(); TypeKind::I64 }
-        Token::Bool => { self.advance(); TypeKind::Bool }
+        Token::Identifier(name) => {
+            let k = match name.to_ascii_lowercase().as_str() {
+                "u8" => TypeKind::U8, "u16" => TypeKind::U16,
+                "u32" => TypeKind::U32, "u64" => TypeKind::U64,
+                "i8" => TypeKind::I8, "i16" => TypeKind::I16,
+                "i32" => TypeKind::I32, "i64" => TypeKind::I64,
+                "bool" => TypeKind::Bool,
+                _ => TypeKind::Unknown,
+            };
+            self.advance();
+            k
+        }
         _ => {
             eprintln!("\x1b[33m[TYPE WARNING] No type specified, defaulting to u32\x1b[0m");
             TypeKind::Unknown
@@ -140,6 +148,9 @@
         if self.match_token(Token::Break) { self.consume(Token::SemiColon); return Statement::Break; }
         if self.match_token(Token::Return) { return self.return_statement(); }
         if self.match_token(Token::Outb) { return self.outb_stmt(); }
+        if self.match_token(Token::Jump) { return self.jump_stmt(); }
+        if self.match_token(Token::Interrupt) { return self.interrupt_stmt(); }
+        if self.match_token(Token::Outw) { return self.outw_stmt(); }
         if self.match_token(Token::Poke) { return self.poke_stmt(); }
         if self.check(Token::Syscall) {
             let e = self.parse_expression();
@@ -155,6 +166,8 @@
         if self.match_token(Token::Int)        { return self.int_handler_stmt(); }
         if self.match_token(Token::IntEnable)  { return self.int_enable_stmt(); }
         if self.match_token(Token::IntDisable) { self.consume(Token::SemiColon); return Statement::IntDisable; }
+        if self.match_token(Token::UserEnter)    { return self.user_enter_stmt(); }
+        if self.match_token(Token::SetCr3)       { return self.set_cr3_stmt(); }
 
         if self.match_token(Token::SaveCtx) {
             if let Token::Identifier(name) = self.advance() {
@@ -215,21 +228,30 @@ if self.match_token(Token::Bnw) {
     }
         
         fn let_or_array_or_string(&mut self) -> Statement {
-    let n = if let Token::Identifier(s) = self.advance() {
-        s
-    } else {
-        std::process::exit(1);
-        
+    let tok = self.advance();
+    let n = match tok {
+        Token::Identifier(s) => s,
+        other => {
+            eprintln!(
+                "[PARSER ERROR] expected a variable name after 'let', found {:?}",
+                other
+            );
+            eprintln!(
+                "[HINT] a keyword cannot be used as a name; write `let count = 0;` not `let fn = 0;`"
+            );
+            std::process::exit(1);
+        }
     };
 
 
 
     let kind = if self.match_token(Token::At) {
         if let Token::Identifier(struct_name) = self.peek() {
-
-            self.advance();
-            self.consume(Token::SemiColon);
-            return Statement::StructInstance(n, struct_name);
+            if !Self::is_type_name(&struct_name) {
+                self.advance();
+                self.consume(Token::SemiColon);
+                return Statement::StructInstance(n, struct_name);
+            }
         }
         let k = self.parse_type();
         if k == TypeKind::Unknown {
@@ -293,6 +315,54 @@ if self.match_token(Token::Bnw) {
             Statement::Outb(port, val)
         }
         
+        fn interrupt_stmt(&mut self) -> Statement {
+            self.consume(Token::LParen);
+            let v = self.parse_expression();
+            self.consume(Token::RParen);
+            self.consume(Token::SemiColon);
+            Statement::Interrupt(v)
+        }
+
+        fn set_cr3_stmt(&mut self) -> Statement {
+            self.consume(Token::LParen);
+            let a = self.parse_expression();
+            self.consume(Token::RParen);
+            self.consume(Token::SemiColon);
+            Statement::SetCr3(a)
+        }
+
+        fn user_enter_stmt(&mut self) -> Statement {
+            self.consume(Token::LParen);
+            let gdt = self.parse_expression();
+            self.consume(Token::Comma);
+            let sel = self.parse_expression();
+            self.consume(Token::Comma);
+            let entry = self.parse_expression();
+            self.consume(Token::Comma);
+            let stack = self.parse_expression();
+            self.consume(Token::RParen);
+            self.consume(Token::SemiColon);
+            Statement::UserEnter(gdt, sel, entry, stack)
+        }
+
+        fn jump_stmt(&mut self) -> Statement {
+            self.consume(Token::LParen);
+            let addr = self.parse_expression();
+            self.consume(Token::RParen);
+            self.consume(Token::SemiColon);
+            Statement::Jump(addr)
+        }
+
+        fn outw_stmt(&mut self) -> Statement {
+            self.consume(Token::LParen);
+            let port = self.parse_expression();
+            self.consume(Token::Comma);
+            let val = self.parse_expression();
+            self.consume(Token::RParen);
+            self.consume(Token::SemiColon);
+            Statement::Outw(port, val)
+        }
+
         fn poke_stmt(&mut self) -> Statement {
             self.consume(Token::LParen);
             let addr = self.parse_expression(); 
@@ -424,6 +494,15 @@ if self.match_token(Token::Bnw) {
   }
 
   fn unary(&mut self) -> Expression {
+      let mut expr = self.unary_op();
+      while self.match_token(Token::As) {
+          let kind = self.parse_type();
+          expr = Expression::Cast(Box::new(expr), kind);
+      }
+      expr
+  }
+
+  fn unary_op(&mut self) -> Expression {
       match self.peek_token() {
           Some(Token::Minus) => {
               self.advance();
@@ -507,12 +586,25 @@ if self.match_token(Token::Bnw) {
                 self.consume(Token::RParen); 
                 Expression::Peek(Box::new(addr)) 
             } 
+            Token::Cr2 => {
+                self.advance();
+                self.consume(Token::LParen);
+                self.consume(Token::RParen);
+                Expression::Cr2
+            }
             Token::Inb => {
         self.advance();
         self.consume(Token::LParen);
         let port = self.parse_expression();
         self.consume(Token::RParen);
         Expression::Inb(Box::new(port))
+    }
+            Token::Inw => {
+        self.advance();
+        self.consume(Token::LParen);
+        let port = self.parse_expression();
+        self.consume(Token::RParen);
+        Expression::Inw(Box::new(port))
     }
 
 Token::Syscall => {

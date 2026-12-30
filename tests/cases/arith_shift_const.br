@@ -1,0 +1,7 @@
+// expect: 1152
+// arithmetic: constant shifts, 1024 + 128
+fn test() @u32 {
+    let a = 1 << 10;
+    let b = 1024 >> 3;
+    return a + b;
+}

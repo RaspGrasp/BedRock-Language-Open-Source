@@ -1,0 +1,15 @@
+// expect: 1200000
+// targets: x86
+// calls: argument slots must be released after the call returns
+fn f(x) @u32 {
+    return x + 1;
+}
+fn test() @u32 {
+    let s = 0;
+    let i = 0;
+    while (i < 1200000) {
+        s = f(i);
+        i = i + 1;
+    }
+    return s;
+}

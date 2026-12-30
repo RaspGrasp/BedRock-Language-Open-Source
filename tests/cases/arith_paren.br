@@ -1,0 +1,5 @@
+// expect: 20
+// arithmetic: parentheses override precedence
+fn test() @u32 {
+    return (2 + 3) * 4;
+}

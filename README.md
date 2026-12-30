@@ -12,6 +12,8 @@
 
 BedRock is a systems programming language for direct hardware control, with a compiler written from scratch in Rust. It emits machine code for RISC-V, MIPS and x86-64. There is no LLVM, no runtime and no external crate in between.
 
+> **4.0.0 is out (1 January 2027).** The driver is now `brcx`, sources are `.brx`, and `--target` is required; `brc3` and `.br` still work with a deprecation warning until 5.0.0. This tree carries the 30 December fixes to the x86-64 call boundary and to array literal layout. What changed, what is fixed and what is still missing is in [CHANGELOG.md](CHANGELOG.md) and [RELEASE_NOTES_v4.0.0.md](RELEASE_NOTES_v4.0.0.md). The test suite, the differential fuzzer and the corpus runner ship in [tests/](tests/).
+
 ```c
 root BASE  = 0x80000000;
 root DATA  = 0x80010000;
@@ -125,10 +127,12 @@ flowchart TD
 
 BedRock publishes its limits next to its features. The December 2026 reference records 50 defects and 36 open questions, each with its file and line.
 
-- The same program can behave differently across targets: x86-64 computes in 64 bits, RISC-V and MIPS in 32.
-- The MIPS backend has no stack frames yet, so recursion breaks.
-- The compiler tree does not ship a test suite yet.
-- ARM is not implemented.
+- ARM is a stub. RISC-V, MIPS, MIPS-LE, x86-64 (bare metal and Linux) and the IR emitter are the targets that work.
+- `brcx ins <package>` fetches single-file modules from the brc3_lib registry. A package that lives in a subdirectory of that repo is not fetched.
+- The published module library compiles 1300 of 1820 corpus programs. Every failure comes from a module that needs a sibling module or a symbol this release does not ship; none comes from the compiler.
+- Values are one 32-bit word by design. `u64` and `i64` are refused with a diagnostic instead of being truncated quietly.
+- The four-optimizer-level results in `tests/results-*.md` describe the 1.0.3 tree only. 4.0.0 removed `--optimize`.
+- Windows is untested in this release, and so is the hardware path: the suite runs on emulators and on Linux x86-64, not on a board.
 
 The [v4.0 page](https://bedrock.site.je/v4) lists what has to be fixed before the next major version.
 

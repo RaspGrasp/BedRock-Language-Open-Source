@@ -1,0 +1,7 @@
+// expect: 1000000
+// quotient and remainder back to back: neither may read a stale RDX
+fn test() @u32 {
+    let a = 1000000;
+    let b = 7;
+    return (a / b) * b + (a % b);
+}

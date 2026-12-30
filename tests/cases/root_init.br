@@ -1,0 +1,6 @@
+// expect: 42
+// globals: a root variable keeps its initial value
+root G = 42;
+fn test() @u32 {
+    return G;
+}

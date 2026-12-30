@@ -3,13 +3,13 @@ pub mod builder;
 // ── IrOp ─────────────────────────────────────────────────
 #[derive(Debug, Clone, PartialEq)]
 pub enum IrOp {
-    Mov, Bri, Cal, Ret, Mk, Mf, Halt, Asm,
+    Mov, Bri, Put, Cal, Ret, Mk, Mf, Halt, Asm,
     Add, Sub, Mul, Div, Rem,
     And, Orr, Xor, Not, Shl, Shr,
     Cf, Jf, Go,
     Psh, Pop, Get, Df,
-    Int, Inb, Outb, Poke, Peek, Syscall,
-Const, Bnw, IntDisable, SaveCtx, RestoreCtx, Rdf, StrData,
+    Int, Inb, Outb, Inw, Outw, Poke, Peek, Syscall, Jump, Interrupt,
+Const, Bnw, IntDisable, SaveCtx, RestoreCtx, UserEnter, Cr2, SetCr3, Rdf, StrData,
 Comment,
 }
 

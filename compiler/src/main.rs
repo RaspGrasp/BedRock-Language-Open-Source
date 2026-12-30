@@ -19,9 +19,52 @@ use std::{
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const NAME: &str = "brc3";
+const NAME: &str = "brcx";
 const REGISTRY_BASE: &str = "https://raw.githubusercontent.com/RaspGrasp/brc3_lib/main";
 const LIB_DIR_NAME: &str = "brc3_lib";
+
+/// Windows console setup. The compiler writes ANSI escapes; a Windows console
+/// only interprets them once ENABLE_VIRTUAL_TERMINAL_PROCESSING is set on the
+/// stdout handle, which is the same thing rustc does at startup instead of
+/// leaving the caller to configure the terminal.
+///
+/// Every step is allowed to fail: no console (stdout redirected, a service, a
+/// pipe), an old Windows that does not know the flag, or a console that refuses
+/// the mode change. In all of those the call returns quietly and the compiler
+/// keeps its old behaviour - the escapes are simply what the stream gets, as
+/// before. Nothing is restored, because the process exits.
+#[cfg(windows)]
+mod win_console {
+    use core::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(handle: u32) -> *mut c_void;
+        fn GetConsoleMode(console: *mut c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(console: *mut c_void, mode: u32) -> i32;
+    }
+
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32; // 0xFFFF_FFF5
+    const INVALID_HANDLE_VALUE: isize = -1;
+    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+
+    pub fn enable_vt() {
+        unsafe {
+            let handle = GetStdHandle(STD_OUTPUT_HANDLE);
+            if handle.is_null() || handle as isize == INVALID_HANDLE_VALUE {
+                return; // no console on stdout
+            }
+            let mut mode: u32 = 0;
+            if GetConsoleMode(handle, &mut mode) == 0 {
+                return; // not a console, or the call is refused
+            }
+            if mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+                return; // already on
+            }
+            let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
+}
 
 struct Style {
     color: bool,
@@ -29,9 +72,14 @@ struct Style {
 
 impl Style {
     fn new(force_off: bool) -> Self {
+        // One decision for the whole run, taken from stdout, because stdout is
+        // where help, the IR dump and the compiled-program output go. It used to
+        // ask about stderr while painting stdout, so `brcx --help > notes.txt`
+        // wrote escape codes into the file whenever the shell's stderr was still
+        // a terminal.
         let color = !force_off
             && env::var_os("NO_COLOR").is_none()
-            && std::io::stderr().is_terminal();
+            && io::stdout().is_terminal();
         Style { color }
     }
 
@@ -77,35 +125,36 @@ fn banner(s: &Style) {
 }
 
 fn print_help(s: &Style) {
-    banner(s);
     eprintln!(
-        "{usage}
+        "
+{banner}
 
-{cmd}
+{usage}
+  {bin} {file} --target <arch> [OPTIONS]
+  {bin} {ins} {pkg}
+  {bin} {list}
 
-    {bin} {file} [OPTIONS]
-    {bin} {ins} {pkg}
-    {bin} {list}
+  {cmd}
 
 {targets}
 
-    {t_mips}     MIPS-32 big-endian raw binary      {def}
+    {t_mips}     MIPS-32 big-endian raw binary
     {t_mle}  MIPS-32 little-endian raw binary
-    {t_rv}    RISC-V RV32I/M raw binary
-    {t_x86}      x86-64 Linux ELF executable
+    {t_rv} RISC-V RV32I/M raw binary (alias: riscv)
+    {t_x86}      x86-64 bare metal, multiboot kernel image (.elf)
+    {t_xl}      x86-64 Linux ELF executable
     {t_ir}       emit BedRock-IR text (no machine code)
     {t_arm}      ARM                    {stub}
 
 {options}
 
-    {o_o} {path}       write output to {path} (default: <source>.{{bin|elf|ir}})
-    {o_t} {arch}  codegen target (default: mips)
-    {o_opt} {n}   optimization level 0..3 (default: 0)
-    {o_ir}            print IR to stdout and exit
-    {o_br}            legacy AST→MIPS path (mips targets only)
-    {o_nc}          disable ANSI colors
-    {o_v}         print version and exit
-    {o_h}            show this help
+    {o_t} {arch}   codegen target (REQUIRED)
+    {o_o} {path}        write output to {path} (default: <source>.{{bin|elf|ir}})
+    {o_ir}             print IR to stdout and exit
+    {o_br}             legacy AST→MIPS path (mips targets only)
+    {o_nc}           disable ANSI colors
+    {o_v}          print version and exit
+    {o_h}             show this help
 
 {pkg_sec}
 
@@ -117,36 +166,35 @@ fn print_help(s: &Style) {
     {ex1}
     {ex2}
     {ex3}
-    {ex4}
 
 {docs}
 
-    Language reference:  https://bedrock.abrdns.com
-   
-",
+    Language reference:  https://bedrock.site.je
+    Migration (4.0.0):   see RELEASE_NOTES_v4.0.0.md
+"
+    ,
+        banner = format!("{} {}", s.bold(NAME), s.bright_cyan(&format!("v{VERSION}"))),
         usage = s.bold(&s.bright_cyan("USAGE")),
-        cmd = s.dim("Compile a .br source file or manage packages."),
+        cmd = s.dim("Compile a .brx source file (or legacy .br with deprecation warning)."),
         bin = s.cyan(NAME),
-        file = s.yellow("<file.br>"),
+        file = s.yellow("<file.brx>"),
         ins = s.green("ins"),
         pkg = s.yellow("<package>"),
         list = s.green("list"),
         targets = s.bold(&s.bright_cyan("TARGETS")),
         t_mips = s.green("mips"),
         t_mle = s.green("mips-le"),
-        t_rv = s.green("riscv"),
+        t_rv = s.green("riscv32"),
         t_x86 = s.green("x86"),
+        t_xl = s.green("x86-linux"),
         t_ir = s.green("ir"),
         t_arm = s.dim("arm"),
-        def = s.dim("(default)"),
         stub = s.yellow("(stub — not implemented)"),
         options = s.bold(&s.bright_cyan("OPTIONS")),
         o_o = s.cyan("-o"),
         path = s.yellow("<path>"),
         o_t = s.cyan("--target"),
         arch = s.yellow("<arch>"),
-        o_opt = s.cyan("--optimize"),
-        n = s.yellow("<n>"),
         o_ir = s.cyan("--emit-ir"),
         o_br = s.cyan("--bridge"),
         o_nc = s.cyan("--no-color"),
@@ -156,24 +204,24 @@ fn print_help(s: &Style) {
         ins_ex = s.dim(&format!("{NAME} ins mathutils")),
         list_ex = s.dim(&format!("{NAME} list")),
         examples = s.bold(&s.bright_cyan("EXAMPLES")),
-        ex1 = s.dim(&format!("{NAME} app.br --target riscv -o out/app.bin")),
-        ex2 = s.dim(&format!("{NAME} app.br --target x86 -o app.elf")),
-        ex3 = s.dim(&format!("{NAME} app.br --target ir")),
-        ex4 = s.dim(&format!("{NAME} app.br --optimize 2 --target mips")),
+        ex1 = s.dim(&format!("{NAME} app.brx --target riscv32 -o out/app.bin")),
+        ex2 = s.dim(&format!("{NAME} app.brx --target x86 -o app.elf")),
+        ex3 = s.dim(&format!("{NAME} app.brx --target ir")),
         docs = s.bold(&s.bright_cyan("DOCS")),
     );
 }
+
 
 fn print_version(s: &Style) {
     eprintln!(
         "{} {} ({})",
         s.bold(NAME),
         s.bright_cyan(&format!("v{VERSION}")),
-        s.dim("GitHub release 3.2")
+        s.dim("BedRock compiler 4.0.0 — breaking")
     );
     eprintln!(
         "{}",
-        s.dim("targets: mips, mips-le, riscv, x86, ir  |  arm: stub")
+        s.dim("targets: mips, mips-le, riscv32, x86, ir  |  arm: stub  |  default ext: .brx")
     );
 }
 
@@ -184,8 +232,7 @@ fn flag_eq(a: &str, names: &[&str]) -> bool {
 struct Cli {
     source: Option<PathBuf>,
     output: Option<PathBuf>,
-    target: String,
-    opt_level: u8,
+    target: Option<String>,
     emit_ir: bool,
     use_bridge: bool,
     no_color: bool,
@@ -199,8 +246,7 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
     let mut cli = Cli {
         source: None,
         output: None,
-        target: "mips".into(),
-        opt_level: 0,
+        target: None,
         emit_ir: false,
         use_bridge: false,
         no_color: false,
@@ -241,19 +287,12 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
             let v = args
                 .get(i + 1)
                 .ok_or_else(|| String::from("missing value for --target"))?;
-            cli.target = v.clone();
+            cli.target = Some(v.clone());
             i += 2;
         } else if flag_eq(a, &["--optimize", "-O"]) {
-            let v = args
-                .get(i + 1)
-                .ok_or_else(|| String::from("missing value for --optimize"))?;
-            cli.opt_level = v
-                .parse()
-                .map_err(|_| format!("invalid --optimize value '{v}' (expected 0..3)"))?;
-            if cli.opt_level > 3 {
-                return Err(String::from("--optimize level must be 0..3"));
-            }
-            i += 2;
+            return Err(String::from(
+                "`--optimize` was removed in BedRock 4.0.0 (it had no reliable effect).\n  migration: drop -O / --optimize from your commands"
+            ));
         } else if flag_eq(a, &["-o", "--output"]) {
             let v = args
                 .get(i + 1)
@@ -311,11 +350,12 @@ fn ensure_lib_dir(s: &Style) -> PathBuf {
 }
 
 fn resolve_include(file_name: &str, base_path: &Path) -> Option<PathBuf> {
-    let candidates: Vec<String> = if file_name.ends_with(".br") {
+    let candidates: Vec<String> = if file_name.ends_with(".brx") || file_name.ends_with(".br") {
         vec![file_name.to_string()]
     } else {
         vec![
             file_name.to_string(),
+            format!("{}.brx", file_name),
             format!("{}.br", file_name),
         ]
     };
@@ -333,7 +373,7 @@ fn resolve_include(file_name: &str, base_path: &Path) -> Option<PathBuf> {
             if p.is_file() {
                 return Some(p);
             }
-            let p2 = dir.join(name.trim_end_matches(".br")).join(name);
+            let p2 = dir.join(name.trim_end_matches(".brx").trim_end_matches(".br")).join(name);
             if p2.is_file() {
                 return Some(p2);
             }
@@ -396,6 +436,13 @@ fn process_includes(
                 }
                 if included.contains(&canonical) {
                     continue;
+                }
+                if canonical.ends_with(".br") {
+                    eprintln!(
+                        "{}  `.br` is deprecated in BedRock 4.0.0 — included file `{}` should be renamed to `.brx` (removed in 5.0.0)",
+                        s.yellow("warning:"),
+                        file_name
+                    );
                 }
                 included.insert(canonical.clone());
                 stack.push(canonical.clone());
@@ -462,33 +509,41 @@ fn progress_bar(s: &Style, label: &str, pct: u8) {
 }
 
 fn download_package(name: &str, s: &Style) {
-    let clean = name.trim().trim_end_matches(".br");
+    let clean = name.trim().trim_end_matches(".brx").trim_end_matches(".br");
     if clean.is_empty() {
         eprintln!("{}  empty package name", s.red("error:"));
         process::exit(1);
     }
 
     let lib_dir = ensure_lib_dir(s);
-    let dest = lib_dir.join(format!("{}.br", clean));
 
-    if dest.exists() {
-        eprintln!(
-            "{}  package already installed: {}",
-            s.yellow("warn:"),
-            s.bold(clean)
-        );
-        eprintln!(
-            "{}  path: {}",
-            s.dim("…"),
-            dest.display()
-        );
-        return;
+    for ext in ["brx", "br"] {
+        let existing = lib_dir.join(format!("{}.{}", clean, ext));
+        if existing.exists() {
+            eprintln!(
+                "{}  package already installed: {}",
+                s.yellow("warn:"),
+                s.bold(clean)
+            );
+            eprintln!(
+                "{}  path: {}",
+                s.dim("…"),
+                existing.display()
+            );
+            return;
+        }
     }
 
-    let urls = [
-        format!("{}/{}.br", REGISTRY_BASE, clean),
-        format!("{}/{}/{}.br", REGISTRY_BASE, clean, clean),
-        format!("{}/packages/{}.br", REGISTRY_BASE, clean),
+    // The registry (RaspGrasp/brc3_lib) publishes its modules as flat
+    // `<name>.br` files. The old list only asked for `.brx` under paths that
+    // do not exist in that repo, so every install ended in a 404. Try the
+    // shapes that do exist, and keep the extension actually fetched so that
+    // `include <name>` resolves it afterwards.
+    let urls: Vec<(String, String)> = vec![
+        (format!("{}/{}.brx", REGISTRY_BASE, clean), format!("{}.brx", clean)),
+        (format!("{}/{}.br", REGISTRY_BASE, clean), format!("{}.br", clean)),
+        (format!("{}/{}/{}.brx", REGISTRY_BASE, clean, clean), format!("{}.brx", clean)),
+        (format!("{}/{}/{}.br", REGISTRY_BASE, clean, clean), format!("{}.br", clean)),
     ];
 
     eprintln!(
@@ -503,11 +558,11 @@ fn download_package(name: &str, s: &Style) {
     let mut success = false;
     let mut last_err = String::new();
 
-    for (idx, url) in urls.iter().enumerate() {
-        let pct = 10 + (idx as u8) * 20;
+    for (idx, (url, file_name)) in urls.iter().enumerate() {
+        let pct = 10 + (idx as u8) * 15;
         progress_bar(s, clean, pct);
 
-        let tmp = lib_dir.join(format!(".tmp_{}.br", clean));
+        let tmp = lib_dir.join(format!(".tmp_{}_{}.part", clean, idx));
         let status = process::Command::new("curl")
             .args([
                 "-fsSL",
@@ -516,7 +571,7 @@ fn download_package(name: &str, s: &Style) {
                 "--max-time",
                 "60",
                 "-o",
-                tmp.to_str().unwrap_or("/tmp/brc3_tmp.br"),
+                tmp.to_str().unwrap_or("/tmp/brcx_tmp.brx"),
                 url,
             ])
             .status();
@@ -526,6 +581,7 @@ fn download_package(name: &str, s: &Style) {
                 if let Ok(meta) = fs::metadata(&tmp) {
                     if meta.len() > 0 {
                         progress_bar(s, clean, 85);
+                        let dest = lib_dir.join(file_name);
                         if fs::rename(&tmp, &dest).is_ok() {
                             progress_bar(s, clean, 100);
                             eprintln!();
@@ -584,7 +640,7 @@ fn list_packages(s: &Style) {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let p = entry.path();
-                if p.extension().map(|e| e == "br").unwrap_or(false) {
+                if p.extension().map(|e| e == "brx" || e == "br").unwrap_or(false) {
                     if !found {
                         eprintln!();
                         eprintln!(
@@ -626,6 +682,9 @@ fn list_packages(s: &Style) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    win_console::enable_vt();
+
     let args: Vec<String> = env::args().collect();
 
     let no_color_early = args.iter().any(|a| a == "--no-color");
@@ -667,13 +726,61 @@ fn main() {
     let source_path = match &cli.source {
         Some(p) => p.clone(),
         None => {
-            eprintln!("{}  missing source file (.br)", s.red("error:"));
-            eprintln!("{}", s.dim(&format!("usage: {NAME} <file.br> [OPTIONS]")));
+            eprintln!("{}  missing source file (.brx)", s.red("error:"));
+            eprintln!(
+                "{}",
+                s.dim(&format!(
+                    "usage: {NAME} <file.brx> --target riscv32 -o out.bin"
+                ))
+            );
             process::exit(2);
         }
     };
 
-    let target = codegen::Target::from_str(&cli.target);
+    // Extension policy: .brx preferred; .br still works with deprecation warning (removed in 5.0.0)
+    let ext = source_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    if ext == "br" {
+        eprintln!(
+            "{}  `.br` is deprecated in BedRock 4.0.0 — rename to `.brx` (removed in 5.0.0)",
+            s.yellow("warning:")
+        );
+    } else if ext != "brx" && ext != "" {
+        eprintln!(
+            "{}  expected `.brx` source (got .{ext}); continuing anyway",
+            s.yellow("warning:")
+        );
+    }
+
+    let target_str = match &cli.target {
+        Some(t) => t.clone(),
+        None => {
+            eprintln!("{}  --target is required in BedRock 4.0.0", s.red("error:"));
+            eprintln!(
+                "{}",
+                s.dim("example:")
+            );
+            eprintln!(
+                "  {} app.brx --target riscv32 -o out/app.bin",
+                NAME
+            );
+            eprintln!(
+                "{}",
+                s.dim("available: mips | mips-le | riscv | riscv32 | x86 | ir  (arm: stub)")
+            );
+            process::exit(2);
+        }
+    };
+
+    let target = match codegen::Target::parse_or_list(&target_str) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{}  {e}", s.red("error:"));
+            process::exit(2);
+        }
+    };
     if matches!(target, codegen::Target::Arm) {
         eprintln!(
             "{}  ARM backend is a {} — no code generated",
@@ -682,13 +789,12 @@ fn main() {
         );
         eprintln!(
             "{}",
-            s.dim("         use --target mips | riscv | x86 | ir")
+            s.dim("         use --target mips | riscv32 | x86 | ir")
         );
     }
 
     let use_bridge = cli.use_bridge;
     let emit_ir = cli.emit_ir;
-    let opt_level = cli.opt_level;
 
     if use_bridge && target != codegen::Target::Mips && target != codegen::Target::MipsLe {
         eprintln!(
@@ -747,25 +853,11 @@ fn main() {
 
     let mut inferencer = type_inference::TypeInferencer::new();
     let program = inferencer.run(program);
+    let program = ast::desugar_casts(program);
     let mut ver = verifier::Verifier::new();
     ver.run(&program);
 
-    let program = match opt_level {
-        1 => {
-            eprintln!("{}  optimize L1 (pruner)", s.dim("…"));
-            optimizer::pruner::Pruner::new().run(program)
-        }
-        2 => {
-            eprintln!("{}  optimize L2 (pruner + transformer)", s.dim("…"));
-            let p = optimizer::pruner::Pruner::new().run(program);
-            optimizer::transformer::Transformer::new().run(p)
-        }
-        3 => {
-            eprintln!("{}  optimize L3 (full)", s.dim("…"));
-            optimizer::Optimizer::new().run(program)
-        }
-        _ => program,
-    };
+    // --optimize removed in 4.0.0; optimizer modules remain for future 4.1 work
 
     if use_bridge {
         eprintln!(

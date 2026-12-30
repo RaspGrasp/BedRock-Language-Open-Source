@@ -1,0 +1,10 @@
+// expect: 130
+// functions: a call result in an arithmetic expression
+fn f(x) @u32 {
+    return x * 2;
+}
+fn test() @u32 {
+    let a = 1;
+    let b = 2;
+    return f(60) + a + b + 7;
+}

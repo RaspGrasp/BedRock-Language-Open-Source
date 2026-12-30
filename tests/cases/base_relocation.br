@@ -1,0 +1,17 @@
+// expect: 42
+// base: 0x90000000
+// addresses: moving BASE must move the data and stack regions with it.
+// The runner refuses any memory access below the image base, so this passes
+// only if globals, arrays, spills and the stack all live above 0x90000000.
+root BASE = 0x90000000;
+root G = 40;
+let T @u32 = [0, 0, 0, 0];
+fn add_two(a, b) @u32 {
+    let local = a + b;
+    return local;
+}
+fn test() @u32 {
+    T[1] = 2;
+    let x = add_two(G, T[1]);
+    return x;
+}

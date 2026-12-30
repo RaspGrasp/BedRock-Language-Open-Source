@@ -1,0 +1,29 @@
+// expect: 210
+// functions: twenty calls to one function
+fn f(x) @u32 {
+    return x;
+}
+fn test() @u32 {
+    let s = 0;
+    s = s + f(1);
+    s = s + f(2);
+    s = s + f(3);
+    s = s + f(4);
+    s = s + f(5);
+    s = s + f(6);
+    s = s + f(7);
+    s = s + f(8);
+    s = s + f(9);
+    s = s + f(10);
+    s = s + f(11);
+    s = s + f(12);
+    s = s + f(13);
+    s = s + f(14);
+    s = s + f(15);
+    s = s + f(16);
+    s = s + f(17);
+    s = s + f(18);
+    s = s + f(19);
+    s = s + f(20);
+    return s;
+}

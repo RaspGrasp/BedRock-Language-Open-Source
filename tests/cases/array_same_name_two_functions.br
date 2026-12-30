@@ -1,0 +1,13 @@
+// expect: 39
+// arrays: two functions with a local array of the same name keep their own data
+fn f() @u32 {
+    let a @u32 = [1, 2, 3];
+    return a[2];
+}
+fn g() @u32 {
+    let a @u32 = [7, 8, 9];
+    return a[2];
+}
+fn test() @u32 {
+    return f() * 10 + g();
+}

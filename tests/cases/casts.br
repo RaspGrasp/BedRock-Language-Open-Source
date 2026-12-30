@@ -1,0 +1,17 @@
+// expect: 4827
+// `expr as T` casts: the type checker rejects mixing integer widths and
+// signedness, so this is how a value crosses between them.
+fn neg5() @i32 {
+    return 0 - 5;
+}
+
+fn test() @u32 {
+    let a = neg5() as u32;
+    let b = (70000 as u8) as u32;
+    let c = (200 as i8) as u32;
+    let d = (70000 as u16) as u32;
+    let e = (1000 as i16) as u32;
+    return (a ^ b ^ c ^ d ^ e);
+}
+
+fn main() @u32 { return test(); }

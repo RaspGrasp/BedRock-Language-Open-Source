@@ -1,0 +1,16 @@
+// expect: 20
+// branches: nested if/else
+fn test() @u32 {
+    let x = 5;
+    let r = 0;
+    if (x < 3) {
+        r = 10;
+    } else {
+        if (x < 7) {
+            r = 20;
+        } else {
+            r = 30;
+        }
+    }
+    return r;
+}

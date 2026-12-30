@@ -1,0 +1,21 @@
+// expect: 50
+// Regression: u8/u16/u32/u64/i8/i16/i32/i64/bool used to be lexer keywords,
+// so a variable with one of those names killed the compiler with a silent
+// exit(1) and no diagnostic.
+fn scale(i16, u32) @u32 {
+    return (i16 * u32);
+}
+
+fn test() @u32 {
+    let i16 = 7;
+    let u32 = 6;
+    let i32 = 0;
+    let A @u32 = [3, 4, 5];
+    while (i32 < 3) {
+        i32 = i32 + 1;
+    }
+    let u8 = A[i32 - 1];
+    return scale(i16, u32) + i32 + u8;
+}
+
+fn main() @u32 { return test(); }

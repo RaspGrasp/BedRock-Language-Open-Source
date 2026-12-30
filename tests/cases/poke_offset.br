@@ -1,0 +1,7 @@
+// expect: 99
+// memory: poke and peek at an offset from a data address
+fn test() @u32 {
+    let buf @u32 = [0, 0, 0, 0];
+    poke(&buf + 4, 99);
+    return peek(&buf + 4);
+}

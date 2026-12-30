@@ -1,0 +1,5 @@
+// expect: 4
+// bitwise: |, ^ and & share one precedence level and associate left
+fn test() @u32 {
+    return 4 | 1 ^ 1;
+}

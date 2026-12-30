@@ -1,0 +1,14 @@
+// expect: 5
+// functions: a function with no return value, called five times
+root G = 0;
+fn bump() {
+    G = G + 1;
+}
+fn test() @u32 {
+    bump();
+    bump();
+    bump();
+    bump();
+    bump();
+    return G;
+}

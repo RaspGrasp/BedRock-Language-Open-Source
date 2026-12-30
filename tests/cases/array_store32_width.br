@@ -1,0 +1,8 @@
+// expect: 3
+// a u32 array store must write four bytes: a 64-bit store of 0xEE6B2800
+// would clear the next element
+fn test() @u32 {
+    let A @u32 = [1, 2, 3, 4];
+    A[1] = 4000000000;
+    return A[2];
+}

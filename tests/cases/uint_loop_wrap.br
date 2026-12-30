@@ -1,0 +1,11 @@
+// expect: 10
+// integer edge case: a loop that counts up to exactly ten with u32 compare
+fn test() @u32 {
+    let i = 0;
+    let n = 0;
+    while (i < 10) {
+        n = n + 1;
+        i = i + 1;
+    }
+    return n;
+}

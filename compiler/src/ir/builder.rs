@@ -9,6 +9,22 @@ pub struct IrBuilder {
     gkinds: std::collections::HashMap<String, TypeKind>,   // global variable / array types
     lkinds: std::collections::HashMap<String, TypeKind>,   // current function: parameters and lets
     fret:   std::collections::HashMap<String, TypeKind>,   // function return types
+    // Names that are real array/string DATA symbols (defined with IrInstr::df / StrData),
+    // i.e. a fixed compile-time address is correct for them. Anything else that gets
+    // indexed with `name[i]` — a function parameter, or any other plain variable — holds
+    // its base address as a runtime VALUE (bound via `pop` in the function prologue), not
+    // a fixed label, and must be read as Operand::VReg(name) instead of Operand::Label(name).
+    array_syms: std::collections::HashSet<String>,
+    /// The function whose body is being lowered, and the data labels it has
+    /// declared so far. A string literal or an array literal is labelled with
+    /// its variable's name, and the data-symbol table is global, so two
+    /// functions that each write `let s = "..."` (or `let a @u32 = [...]`) used
+    /// to emit two symbols with the same name: the second overwrote the first
+    /// and both functions read the last one. Inside a function the label is
+    /// scoped to it (`f$s`); a file-scope literal keeps its bare name, and a
+    /// local still shadows a global of the same name.
+    cur_fn: Option<String>,
+    data_alias: std::collections::HashMap<String, String>,
 }
 
 impl IrBuilder {
@@ -21,6 +37,9 @@ impl IrBuilder {
             gkinds: std::collections::HashMap::new(),
             lkinds: std::collections::HashMap::new(),
             fret:   std::collections::HashMap::new(),
+            array_syms: std::collections::HashSet::new(),
+            cur_fn: None,
+            data_alias: std::collections::HashMap::new(),
         }
     }
 
@@ -127,6 +146,24 @@ impl IrBuilder {
         op
     }
 
+    /// Base address to index from for `name[i]`/`name[i] = v`. A real array/string data
+    /// symbol (declared with an array literal or a string literal) has a fixed address,
+    /// so its bare name is the label. Anything else — a function parameter, or any plain
+    /// variable holding a pointer someone passed in — carries its base address as a
+    /// runtime value in its vreg instead, bound by `pop` in the function prologue.
+    /// Using Operand::Label there pointed at a symbol that was never defined (fixes a bug
+    /// where indexing an array passed as a function argument always read back 0).
+    fn array_base_operand(&self, name: &str) -> Operand {
+        if let Some(scoped) = self.data_alias.get(name) {
+            return Operand::Label(scoped.clone());
+        }
+        if self.array_syms.contains(name) {
+            Operand::Label(name.to_string())
+        } else {
+            Operand::VReg(name.to_string())
+        }
+    }
+
     fn is_signed_kind(k: &TypeKind) -> bool {
         matches!(k, TypeKind::I8 | TypeKind::I16 | TypeKind::I32 | TypeKind::I64)
     }
@@ -159,7 +196,7 @@ impl IrBuilder {
         match e {
             Expression::Call(_, _) | Expression::Syscall(_) | Expression::FieldAssign(_, _, _) => true,
             Expression::BinaryOp(l, _, r) => Self::has_effects(l) || Self::has_effects(r),
-            Expression::Peek(x) | Expression::Inb(x) => Self::has_effects(x),
+            Expression::Peek(x) | Expression::Inb(x) | Expression::Inw(x) => Self::has_effects(x),
             Expression::ArrayAccess(_, x) => Self::has_effects(x),
             _ => false,
         }
@@ -213,23 +250,47 @@ impl IrBuilder {
                 out.push(IrInstr::add(idx.clone(), idx0.clone(), idx0));
                 out.push(IrInstr::add(idx.clone(), idx.clone(), idx.clone()));
                 let addr_reg = self.fresh_vreg();
-                out.push(IrInstr::add(addr_reg.clone(), Operand::Label(name.clone()), idx));
-                out.push(IrInstr::bri(val, addr_reg));
+                let base = self.array_base_operand(name);
+                out.push(IrInstr::add(addr_reg.clone(), base, idx));
+                // Put: a language store, one u32 element (Bri stays the raw 64-bit poke)
+                out.push(IrInstr::new(IrOp::Put, vec![val, addr_reg]));
             }
 
             Statement::ArrayDefine(name, values, _) => {
-                // elements are consecutive 32-bit words; the array symbol is element 0
+                // elements are consecutive 32-bit words; the array symbol is
+                // element 0. Scoped to the declaring function for the same
+                // reason as a string literal (see `data_alias`).
+                let base = match &self.cur_fn {
+                    Some(f) => {
+                        let scoped = format!("{}${}", f, name);
+                        self.data_alias.insert(name.clone(), scoped.clone());
+                        scoped
+                    }
+                    None => name.clone(),
+                };
+                self.array_syms.insert(base.clone());
                 for (i, &v) in values.iter().enumerate() {
-                    let sym = if i == 0 { name.clone() } else { format!("{}__{}", name, i) };
+                    let sym = if i == 0 { base.clone() } else { format!("{}__{}", base, i) };
                     out.push(IrInstr::df(&sym, v));
                 }
             }
 
             Statement::StringDefine(name, s) => {
-                // One contiguous string in rodata; symbol `name` points to first byte
+                // One contiguous string in rodata; the symbol points at its first
+                // byte. A literal declared inside a function is scoped to that
+                // function (see `data_alias`); a file-scope one keeps its name.
+                let label = match &self.cur_fn {
+                    Some(f) => {
+                        let scoped = format!("{}${}", f, name);
+                        self.data_alias.insert(name.clone(), scoped.clone());
+                        scoped
+                    }
+                    None => name.clone(),
+                };
+                self.array_syms.insert(label.clone());
                 out.push(IrInstr::new(
                     IrOp::StrData,
-                    vec![Operand::Label(name.clone()), Operand::Str(s.clone())],
+                    vec![Operand::Label(label), Operand::Str(s.clone())],
                 ));
             }
 
@@ -240,6 +301,34 @@ impl IrBuilder {
                 out.push(IrInstr::bri(val, addr));
             }
 
+            Statement::Interrupt(vec_expr) => {
+                let v = self.lower_expr(vec_expr, out);
+                out.push(IrInstr::new(IrOp::Interrupt, vec![v]));
+            }
+
+            Statement::UserEnter(gdt_e, sel_e, entry_e, stack_e) => {
+                let g = self.lower_expr(gdt_e, out);
+                let s = self.lower_expr(sel_e, out);
+                let e = self.lower_expr(entry_e, out);
+                let k = self.lower_expr(stack_e, out);
+                out.push(IrInstr::new(IrOp::UserEnter, vec![g, s, e, k]));
+            }
+
+            Statement::SetCr3(e) => {
+                let v = self.lower_expr(e, out);
+                out.push(IrInstr::new(IrOp::SetCr3, vec![v]));
+            }
+
+            Statement::Jump(addr_expr) => {
+                let a = self.lower_expr(addr_expr, out);
+                out.push(IrInstr::new(IrOp::Jump, vec![a]));
+            }
+
+            Statement::Outw(port_expr, val_expr) => {
+                let port = self.lower_expr(port_expr, out);
+                let val  = self.lower_expr(val_expr, out);
+                out.push(IrInstr::new(IrOp::Outw, vec![val, port]));
+            }
             Statement::Outb(port_expr, val_expr) => {
                 let port = self.lower_expr(port_expr, out);
                 let val  = self.lower_expr(val_expr, out);
@@ -248,6 +337,8 @@ impl IrBuilder {
                        
             Statement::FunctionDefine(name, params, body, _) => {
                 self.lkinds.clear();
+                self.cur_fn = Some(name.clone());
+                self.data_alias.clear();
                 for (pn, pk) in params { self.lkinds.insert(pn.clone(), pk.clone()); }
                 out.push(IrInstr::mf(name));
                 for (pname, _) in params {
@@ -415,6 +506,12 @@ impl IrBuilder {
 
     fn lower_expr(&mut self, expr: &Expression, out: &mut IrModule) -> Operand {
         match expr {
+            // casts are desugared before codegen; this is only a safety net
+            Expression::Cast(inner, kind) => {
+                let e = crate::ast::desugar_expr(
+                    Expression::Cast(inner.clone(), kind.clone()));
+                self.lower_expr(&e, out)
+            }
 
             Expression::Number(v, _) => Operand::Imm(*v),
 
@@ -468,6 +565,17 @@ impl IrBuilder {
                 dest
             }
 
+            Expression::Inw(port_expr) => {
+                let port = self.lower_expr(port_expr, out);
+                let dest = self.fresh_vreg();
+                out.push(IrInstr::new(IrOp::Inw, vec![dest.clone(), port]));
+                dest
+            }
+            Expression::Cr2 => {
+                let dest = self.fresh_vreg();
+                out.push(IrInstr::new(IrOp::Cr2, vec![dest.clone()]));
+                dest
+            }
             Expression::Inb(port_expr) => {
                 let port = self.lower_expr(port_expr, out);
                 let dest = self.fresh_vreg();
@@ -481,7 +589,8 @@ impl IrBuilder {
                 out.push(IrInstr::add(idx.clone(), idx0.clone(), idx0));
                 out.push(IrInstr::add(idx.clone(), idx.clone(), idx.clone()));
                 let addr = self.fresh_vreg();
-                out.push(IrInstr::add(addr.clone(), Operand::Label(name.clone()), idx));
+                let base = self.array_base_operand(name);
+                out.push(IrInstr::add(addr.clone(), base, idx));
                 let dest = self.fresh_vreg();
                 out.push(IrInstr::get(dest.clone(), addr));
                 dest
@@ -512,7 +621,12 @@ impl IrBuilder {
                 dest
             }
             Expression::AddressOf(name) => {
-                Operand::Label(name.clone())
+                // `&s` for a string declared in this function names its scoped
+                // data symbol, not a file-scope one of the same name.
+                match self.data_alias.get(name) {
+                    Some(scoped) => Operand::Label(scoped.clone()),
+                    None => Operand::Label(name.clone()),
+                }
             }
 
             Expression::Syscall(args) => {

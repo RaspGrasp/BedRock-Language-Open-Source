@@ -1,0 +1,11 @@
+// expect: 21
+// comparisons: == != < <= > >=
+fn test() @u32 {
+    let a = 5 == 5;
+    let b = 5 != 5;
+    let c = 3 < 4;
+    let d = 4 <= 3;
+    let e = 5 > 4;
+    let f = 4 >= 5;
+    return a * 1 + b * 2 + c * 4 + d * 8 + e * 16 + f * 32;
+}

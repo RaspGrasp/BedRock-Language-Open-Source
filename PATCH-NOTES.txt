@@ -1,0 +1,178 @@
+brcx v4.0.0 - local patches, Dec 19 2026
+
+1. Parser: a keyword used as a variable name is now a hard error with a
+   message. `let fn = 1;` used to exit 1 with no output at all. Now:
+   [PARSER ERROR] expected a variable name after 'let', found Fn
+   [HINT] a keyword cannot be used as a name; write `let count = 0;` not `let fn = 0;`
+
+2. x86 bare-metal layout: the data section moved from payload offset 0x10000
+   to 0x40000. The old address capped kernel code at 60 KiB and the build
+   failed with "kernel code must stay under 60 KiB" once the kernel grew.
+   Code now has until payload offset 0x1C000, where mkfs puts the file system,
+   and the compiler asserts that instead.
+
+Build: cargo build --release, binary in target/release/brcx.
+The 18-test regression suite still passes with both changes.
+
+--- Hardening ported from the 1.0.3 tree (AI assistant, on Karim's instruction) ---
+
+Ported onto 4.0.0, all building and tested:
+- MIPS: __a0 return mapping to $v0, long-branch expansion, BASE-derived DATA
+  layout, single stack pointer, RA slot, string data emission, indirect jalr.
+- RISC-V: argument byte-count fix, BASE-derived defaults.
+- Casts: `expr as u8|u16|u32|i8|i16|i32` (lexer, parser, AST, type inference,
+  lowered before codegen). `as u64/i64/bool` refused with an explanation.
+- u64/i64 declared types rejected with an explanation instead of silently
+  keeping 32 bits.
+- Type names (u8..i64, bool) are ordinary identifiers, so `let i16 = 0;` works.
+- liveness.rs + register reuse in the MIPS and RISC-V allocators.
+- Silent exits in the parser replaced with diagnostics.
+- x86: IrOp::Put (a u32 language store) so array elements no longer clobber
+  their neighbour; Get is a 32-bit load while Peek stays 64-bit; DF emits 4
+  bytes per element; function pointers and indirect calls (Abs64 patches and
+  `call r/m64`); ELF label addresses include text_off.
+
+--- x86 row closed, Dec 21 2026 (AI assistant, on Karim's instruction) ---
+
+src/codegen/x86.rs, all derived from a failing case, none guessed:
+- Arithmetic is emitted 32-bit (add, sub, and, or, xor, imul, div, idiv, shl,
+  shr, sar) with a zero-extending self-mov after each result, and cmp is
+  32-bit. A 64-bit op let a u32 carry or sign bit survive in the high half.
+- idiv uses cdq (0x99), not cqo, and both div and idiv set up RDX themselves
+  instead of inheriting whatever the previous operation left there.
+- Variable shift counts are masked to 31 (48 83 E1 1F on RCX); constant shifts
+  use the immediate form with a 32-bit REX prefix. A 64-bit shift masks to 63.
+- IrOp::Put stores 32 bits and IrOp::Get loads 32 bits with R11 as the address
+  scratch; Bri and Poke stay 64-bit. Language stores and raw memory access are
+  separate widths.
+- The frame size is no longer a fixed 0x400. The prologue's `sub rsp, imm32`
+  is patched once the function is emitted, to the 16-byte-aligned spill
+  high-water mark (minimum 0x400). A function with more than 96 spilled
+  temporaries used to reach below RSP, where the argument slots the caller
+  pushes overwrite the slot, so a value live across a call came back wrong or
+  the store address was garbage.
+
+State: 93 suite cases x 5 targets = 465/465; randomised differential runs
+(seeds 1-500, 5000-5499, 10000-10499, 20000-20499, five targets) with zero
+mismatches and zero errors. Corpus: 1300 of 1820 programs compile, every
+remaining failure from a sibling module or an unshipped symbol, none from the
+compiler. MIPS, MIPS-LE, RISC-V and IR remain clean.
+
+Note: 4.0.0 removed --optimize, so the four-optimizer-level coverage in
+tests/results-*.md applies to the 1.0.3 tree only.
+
+--- Design note: values are 32 bits (Dec 22 2026) ---
+
+BedRock values are one 32-bit word by design, and the compiler refuses u64/i64
+with a diagnostic rather than truncating them silently. This is deliberate. The
+targets brcx serves have 32-bit addresses and pointers, and their registers,
+loads, stores and arithmetic are 32-bit, so a second width would cost every
+backend a pair allocator and a second ABI for a value the hardware does not
+have. It is not an unfinished feature and it is not queued. Code that needs more
+than 32 bits keeps the value in two u32 variables and carries between them: add
+the low halves, then the high halves plus the carry out of the low add.
+
+--- Data layout: array literals were emitted twice (Dec 30 2026) ---
+
+src/codegen/x86.rs. An array literal reached the data segment twice: the
+compile() prepass emitted every Df at 8 bytes an element, then the emit pass
+emitted the same Df again at 4 bytes an element. The 4-byte stride is the one
+the IR indexes with, and it is what the Dec 21 row fixed in the emit pass; the
+prepass was left behind at 8. Two consequences, both visible in the image:
+
+- A five-element u32 literal took 60 bytes of data instead of 20, and every
+  array symbol pointed at the second copy: &a was 0x500028, not 0x500000.
+- The second copy was appended after every string, so an array declared before
+  a string landed after it in memory. MIPS and RISC-V lay data out in
+  declaration order; x86 did not. A program that tests &a < &s returned 0 on
+  x86 and 1 on the other four targets.
+
+Fix: the prepass is the only place data is laid out, at 4 bytes an element, and
+the emit pass skips Df the same way it already skipped StrData.
+
+Verified: 482/482 suite runs across five targets (98 case files, two of them
+x86-only, so 96 x 5 + 2), including the three cases this fix added
+(array_last_element, array_literal_stride, array_before_string_order) and the
+two the call fix added. The before/after data segment of
+`let a @u32 = [11,22,33,44,55];` is 60 bytes -> 20 bytes, and the ELF drops from
+4156 to 4116 bytes.
+
+Note on the report that started this: the "last element of an array literal
+reads 0" symptom in the LabelOS user programs does not reproduce on the shipped
+4.0.0 compiler. A program compiled by it reads all five elements correctly on
+all five targets, including through peek(&a + 16) and peek(&a + i*4), and the
+ELF's data segment holds 55 at the right offset. The symptom is a data copy
+that is four bytes short in the program build script, not an addressing fault
+in the compiler.
+
+--- Call boundary: argument slots were never released (Dec 30 2026) ---
+
+src/codegen/x86.rs. Psh pushes one argument slot; the callee reads its arguments
+from the caller's frame at [rbp+16+8*i] and never pops them; the Cal arm pushed
+and then left rsp where the pushes had left it. So every call permanently
+consumed 8 bytes per argument.
+
+What that looks like from outside: a program that calls a function in a loop
+descends 8 bytes per argument per iteration. On the Linux target the stack is
+8 MB, so it takes a million calls to notice:
+
+    fn f(x) @u32 { return x + 1; }
+    fn test() @u32 { let i = 0; while (i < 300000) { let s = f(i); i = i + 1; } return s; }
+
+before: SIGSEGV (exit -11) with two arguments and a million iterations
+after:  1000000, correct
+
+On a small fixed stack, as on LabelOS, the same descent reaches the program's own
+data long before any fault, which is how a program ends up printing truncated
+strings and reading locals back as code addresses.
+
+Fix: count the Psh instructions since the last Cal (pending_args, reset at every
+function entry) and emit `add rsp, 8 * n` after the call returns.
+
+Verified: 482/482 suite runs across five targets. The two new cases fail on the
+shipped 4.0.0 binary with SIGSEGV and pass on the patched build.
+
+--- Colour: Windows console and the stdout/stderr mix-up (Dec 30 2026) ---
+
+src/main.rs.
+
+Windows: the compiler writes ANSI escapes, and a Windows console only interprets
+them once ENABLE_VIRTUAL_TERMINAL_PROCESSING is set on the stdout handle. A
+`#[cfg(windows)]` block now does that at startup through GetStdHandle,
+GetConsoleMode and SetConsoleMode, and does nothing when stdout is not a console
+or an old Windows refuses the mode. Nothing is restored; the process exits. The
+Linux build does not contain the block.
+
+The colour decision itself asked whether stderr was a terminal while painting
+stdout, so `brcx --help > notes.txt` wrote escape codes into the file whenever
+stderr was still a terminal. It now asks about stdout once, at startup, and uses
+that answer for the whole run: a redirected stream gets a clean file, a terminal
+gets colour.
+
+--- Operands that name a data slot, and labels that were not scoped (Dec 30 2026) ---
+
+src/codegen/x86.rs. `operand_to_reg` materialises an operand that names a data
+slot (a root variable) through R11: `emit_load_abs` puts the slot address in R11
+and loads through it. Two emitters had already put another operand in R11.
+
+Store (`Bri`/`Poke`): the address went into R11 first, then the value, and a root
+value's slot address replaced the address. `poke(0x3010, R)` with `root R = 1234`
+stored 1234 into R's own slot; 0x3010 was never written. The value is now
+materialised first, exactly as `Put` already did.
+
+Divide and remainder: the dividend went into R11, then the divisor's slot address
+overwrote it. `1600 / D` with `root D = 80` ran `div` on 0x500000/80 and returned
+65536. The dividend now lives in RAX, which no operand materialisation touches.
+
+src/ir/builder.rs. A string or array literal is labelled with its variable's
+name, and the data-symbol table is global, so two functions that each declared
+`s` emitted two symbols named `s`; the second won and both functions read the
+last literal. The label is now scoped to the declaring function (`f$s`) through
+`data_alias`, which AddressOf and the array-base lookup also consult. File-scope
+literals keep their bare names, and a local still shadows a global of the same
+name. Arrays had the identical defect and are fixed with the same mechanism.
+
+Verified after all four fixes: 501/501 suite runs (105 case files; 99 run on all
+five targets and 6 are x86-only, so 99 x 5 + 6 = 501), 1500 differential fuzz
+runs with no mismatch and no error, and the corpus unchanged at 1300 of 1820
+compiled.

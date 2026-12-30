@@ -1,0 +1,14 @@
+// expect: 45
+// loops: the loop condition calls a function
+root N = 0;
+fn next() @u32 {
+    N = N + 1;
+    return N;
+}
+fn test() @u32 {
+    let s = 0;
+    while (next() < 10) {
+        s = s + N;
+    }
+    return s;
+}

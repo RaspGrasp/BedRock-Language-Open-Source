@@ -1,0 +1,9 @@
+// expect: 198
+// strings: the four bytes of the first word of "ABC" are A, B and C plus NUL,
+// so their sum is 198 whatever the target byte order is
+fn test() @u32 {
+    let s = "ABC";
+    let p = &s;
+    let w = peek(p) & 0xFFFFFFFF;
+    return (w & 255) + ((w >> 8) & 255) + ((w >> 16) & 255) + ((w >> 24) & 255);
+}

@@ -1,0 +1,11 @@
+// expect: 3
+// functions: a call as the whole if condition
+fn truthy(x) @u32 {
+    return x;
+}
+fn test() @u32 {
+    if (truthy(3)) {
+        return 3;
+    }
+    return 0;
+}

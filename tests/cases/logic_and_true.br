@@ -1,0 +1,8 @@
+// expect: 1
+// logic: && with both operands true
+fn test() @u32 {
+    if (1 && 2) {
+        return 1;
+    }
+    return 0;
+}

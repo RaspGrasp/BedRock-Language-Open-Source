@@ -1,0 +1,9 @@
+// expect: 84
+// functions: one call result used twice (it must not be clobbered)
+fn answer() @u32 {
+    return 42;
+}
+fn test() @u32 {
+    let r = answer();
+    return r + r;
+}

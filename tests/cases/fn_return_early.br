@@ -1,0 +1,11 @@
+// expect: 12
+// functions: two return paths
+fn pick(x) @u32 {
+    if (x > 5) {
+        return 1;
+    }
+    return 2;
+}
+fn test() @u32 {
+    return pick(9) * 10 + pick(1);
+}

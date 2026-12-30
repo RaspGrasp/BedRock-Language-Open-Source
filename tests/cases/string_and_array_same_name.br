@@ -1,0 +1,14 @@
+// expect: 65009
+// targets: x86   (the assertion reads a string byte, which is little-endian specific)
+// data: a string in one function and an array in another can share a name
+fn f() @u32 {
+    let s = "AB";
+    return peek(&s) & 255;
+}
+fn g() @u32 {
+    let s @u32 = [9, 9, 9];
+    return s[2];
+}
+fn test() @u32 {
+    return f() * 1000 + g();
+}

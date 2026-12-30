@@ -1,0 +1,8 @@
+// expect: 7
+// functions: parameter order is preserved
+fn sub(a, b) @u32 {
+    return a - b;
+}
+fn test() @u32 {
+    return sub(10, 3);
+}

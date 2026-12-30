@@ -1,7 +1,7 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
 
-    Fn, Let, Loop, While, Asm, If, Else, Return, Root, Inb, Outb, Break, Poke, Peek, Include, Call, Struct, Dot, Bnw, Int, IntEnable, IntDisable, SaveCtx, RestoreCtx, Syscall,
+    Fn, Let, Loop, While, Asm, If, Else, Return, Root, Inb, Outb, Inw, Outw, Break, Poke, Peek, Jump, Interrupt, Include, Call, Struct, Dot, Bnw, Int, IntEnable, IntDisable, SaveCtx, RestoreCtx, Syscall, As, UserEnter, Cr2, SetCr3,
 
     U8, U16, U32, U64,
     I8, I16, I32, I64,
@@ -197,7 +197,12 @@ impl Lexer {
             "return"  => Token::Return,
             "root"    => Token::Root,
             "inb"     => Token::Inb,
+            "as"          => Token::As,
+            "inw"     => Token::Inw,
+            "outw"    => Token::Outw,
             "outb"    => Token::Outb,
+            "jump"    => Token::Jump,
+            "interrupt" => Token::Interrupt,
             "break"   => Token::Break,
             "poke"    => Token::Poke,
             "peek"    => Token::Peek,
@@ -211,15 +216,9 @@ impl Lexer {
 
             "save_ctx"    => Token::SaveCtx,
             "restore_ctx" => Token::RestoreCtx,
-
-            "u8"      => Token::U8,
-            "u16"     => Token::U16,
-            "u32"     => Token::U32,
-            "u64"     => Token::U64,
-            "i8"      => Token::I8,
-            "i16"     => Token::I16,
-            "i32"     => Token::I32,
-            "i64"     => Token::I64,
+            "user_enter"  => Token::UserEnter,
+            "cr2"         => Token::Cr2,
+            "set_cr3"     => Token::SetCr3,
             "bool"    => Token::Bool,
             _ if s.to_lowercase() == "bnw" => Token::Bnw,
           _ => Token::Identifier(s),

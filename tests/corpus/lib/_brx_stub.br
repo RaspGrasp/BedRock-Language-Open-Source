@@ -1,0 +1,16 @@
+// ============================================================
+// Test fixture for tests/corpus.py, not part of brc3_lib.
+//
+// k_mem.br / k_sched.br use K_HEAP_START and K_HEAP_END, and usbsync.br
+// calls str_at(); all three live in the BRX bundle that brc3_lib
+// deliberately does not ship (see MODULES-README.md). Defining them here
+// lets the whole library be compiled as one program without editing the
+// library itself.
+// ============================================================
+
+root K_HEAP_START = 0x3FC88000;
+root K_HEAP_END   = 0x3FCE0000;
+
+fn str_at(s, i) @u32 {
+    return peek(s + i) & 255;
+}

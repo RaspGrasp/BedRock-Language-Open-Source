@@ -1,0 +1,13 @@
+// expect: 6
+// arrays: a global array written and read across functions
+let T @u32 = [0, 0, 0, 0];
+fn put(i, v) @u32 {
+    T[i] = v;
+    return v;
+}
+fn test() @u32 {
+    put(0, 1);
+    put(1, 2);
+    put(2, 3);
+    return T[0] + T[1] + T[2];
+}

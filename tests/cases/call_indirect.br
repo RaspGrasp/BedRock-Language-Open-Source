@@ -1,0 +1,11 @@
+// expect: 7
+// functions: a call through a function pointer
+root G = 0;
+fn setter() {
+    G = 7;
+}
+fn test() @u32 {
+    let fp = &setter;
+    call(fp);
+    return G;
+}

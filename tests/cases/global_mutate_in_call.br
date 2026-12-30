@@ -1,0 +1,12 @@
+// expect: 107
+// globals: a callee changes a root that the caller read before the call
+root G = 100;
+fn setg(v) @u32 {
+    G = v;
+    return v;
+}
+fn test() @u32 {
+    let a = G;
+    let b = setg(107);
+    return G;
+}

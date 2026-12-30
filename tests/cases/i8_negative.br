@@ -1,0 +1,9 @@
+// expect: 56
+// integer edge case: i8 200 is negative, so the branch is taken
+fn test() @u32 {
+    let y @i8 = 100 + 100;
+    if (y < 0) {
+        return 56;
+    }
+    return 0;
+}

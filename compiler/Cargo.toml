@@ -1,14 +1,16 @@
 [package]
 name = "bedrockco"
-version = "1.0.3-foundation"
+version = "4.0.0"
 edition = "2021"
-description = "BedRock multi-target compiler (MIPS / RISC-V / x86-64)"
+description = "BedRock multi-target compiler brcx (MIPS / RISC-V / x86-64)"
 license = "MIT"
 
-# All names share the same CLI entry point (src/main.rs).
 [[bin]]
-name = "brc3"
+name = "brcx"
 path = "src/main.rs"
 
+[[bin]]
+name = "brc3"
+path = "src/brc3_shim.rs"
 
 [dependencies]

@@ -1,0 +1,8 @@
+// expect: 1234
+// targets: x86   (0x500000 is below the emulators' image base)
+// store: a root variable as a poke value stores at the address given, not its own slot
+root R = 1234;
+fn test() @u32 {
+    poke(0x500000, R);
+    return peek(0x500000);
+}
