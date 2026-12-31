@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """BedRock compiler test suite runner.
 
-Every case in tests/cases/*.br is a small BedRock program that defines
+Every case in tests/cases/*.br or *.brx is a small BedRock program that defines
 
     fn test() @u32 { ... }
 
@@ -250,9 +250,9 @@ def main():
 
     cases = []
     for fn in sorted(os.listdir(args.cases)):
-        if not fn.endswith(".br"):
+        if not (fn.endswith(".br") or fn.endswith(".brx")):
             continue
-        name = fn[:-3]
+        name = os.path.splitext(fn)[0]
         if args.filter and args.filter not in name:
             continue
         cases.append((name, os.path.join(args.cases, fn)))

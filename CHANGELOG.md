@@ -88,6 +88,9 @@ the test suite that found them added to the repository.
   repository actually publishes (flat `<name>.br` modules), so package install
   works again instead of returning 404 for every name.
 
+### Build
+The Linux x86-64 `brcx` in this package is the maintainer's build of this tree, shipped as built. The release is verified against that binary, whose SHA-256 is in `SHA256SUMS.txt`, rather than against a local rebuild, because a Rust build on a different toolchain does not reproduce the same bytes.
+
 ### Added
 - `tests/`: 98 language cases across five targets (x86-64, MIPS, MIPS-LE,
   RISC-V, IR), a differential fuzzer that compares every target against an
