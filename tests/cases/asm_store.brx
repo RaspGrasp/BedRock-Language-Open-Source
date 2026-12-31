@@ -1,0 +1,11 @@
+// expect: 65
+// targets: x86
+// inline asm on x86 is Intel-syntax text and is assembled into the code
+// stream. A byte store to a known address is the smallest way to see that the
+// bytes really reached the output: the peek below reads back what the asm
+// wrote. On the other backends the string is not an instruction stream in this
+// syntax, so the case is limited to x86.
+fn test() @u32 {
+    asm("mov byte [0x500010], 0x41");
+    return peek(0x500010) & 0xFF;
+}

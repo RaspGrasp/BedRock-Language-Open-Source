@@ -2,6 +2,7 @@ pub mod mips;
 pub mod arm;
 pub mod riscv;
 pub mod x86;
+pub mod x86_asm;
 pub mod ir_emit;
 pub mod liveness;
 

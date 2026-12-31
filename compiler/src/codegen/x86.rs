@@ -1594,7 +1594,19 @@ impl X86Backend {
                 }
             }
             IrOp::Asm => {
-                // ignore raw asm strings on x86 for now
+                // Intel-syntax text, assembled here: x86 has no fixed
+                // instruction size, so the string cannot be raw words the way
+                // it is on MIPS. A line the assembler does not know is
+                // reported and skipped rather than silently dropped.
+                if let Some(Operand::Str(raw)) = instr.operands.first() {
+                    let (bytes, warnings) = crate::codegen::x86_asm::assemble(raw);
+                    for w in warnings {
+                        eprintln!("[X86] asm: {}", w);
+                    }
+                    for b in bytes {
+                        self.emit_u8(b);
+                    }
+                }
             }
             _ => {
                 // unsupported ops: nop
